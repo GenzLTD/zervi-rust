@@ -107,6 +107,8 @@ fn app() -> Router {
         .route("/health", axum::routing::get(health_check))
         // GFCC ask 单入口：网关鉴权后转发到 Tatha 主仓（Python 中央大脑）
         .route("/v1/ask", post(tatha::ask))
+        // MBTI 短路径：不鉴权，原样转到 Tatha POST /v1/mbti（分析器 + 职业表）
+        .route("/v1/mbti", post(tatha::mbti))
         // 量子认证兼容端点：Tatha 的 QUANTUM_AUTH_URL 指向此处
         .route("/v1/auth/verify", get(tatha::verify))
 
@@ -266,6 +268,7 @@ async fn main() -> anyhow::Result<()> {
     info!("🔍 Routes (looma /v1/* contract, 35 endpoints + gateway-owned):");
     info!("   - /health                    -> Health check");
     info!("   - /v1/ask                    -> tatha (Python brain, gated)");
+    info!("   - /v1/mbti                   -> tatha (analyzer + career table, open)");
     info!("   - /v1/auth/verify            -> token introspection for tatha");
     info!("   - /v1/auth/register|login|me -> local dev auth (ZERVI_DEV_AUTH=1)");
     info!("   - /v1/resume/*          (15) -> resume-service");
@@ -557,7 +560,8 @@ mod tests {
     /// mock 上游：把**实际收到的头**回显成 JSON。
     /// 「注入了什么」因此是观测值，不是推断值。
     fn echo_router() -> Router {
-        Router::new().route(
+        Router::new()
+            .route(
             "/v1/ask",
             any(|req: Request| async move {
                 let mut map = serde_json::Map::new();
@@ -570,6 +574,15 @@ mod tests {
                 Json(Value::Object(map))
             }),
         )
+            .route(
+                "/v1/mbti",
+                any(|req: Request| async move {
+                    Json(json!({
+                        "path": req.uri().path(),
+                        "has_auth": req.headers().get(header::AUTHORIZATION).is_some(),
+                    }))
+                }),
+            )
     }
 
     fn now_secs() -> i64 {
@@ -712,6 +725,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status().as_u16(), 401);
+    }
+
+    /// `/v1/mbti` 不要求 token，并原样转到 Tatha 的同名路径。
+    #[tokio::test]
+    async fn mbti_proxies_without_auth() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("GATEWAY_JWKS_URL");
+        let upstream = spawn(echo_router()).await;
+        std::env::set_var("TATHA_BASE_URL", &upstream);
+
+        let gw = spawn(app()).await;
+        let body: Value = reqwest::Client::new()
+            .post(format!("{}/v1/mbti", gw))
+            .body(r#"{"text":"独立思考，注重逻辑和计划"}"#)
+            .header("content-type", "application/json")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti"));
+        assert_eq!(body.get("has_auth").and_then(|v| v.as_bool()), Some(false));
     }
 
     /// D2：无 email ⇒ **不注入** `X-User-Email-Hash`（小程序-only 用户）。
