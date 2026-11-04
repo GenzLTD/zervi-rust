@@ -11,8 +11,14 @@ FAIL=0
 ok() { echo "  ok  $*"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL $*"; FAIL=$((FAIL + 1)); }
 
+if command -v python >/dev/null 2>&1; then
+  PY=python
+else
+  PY=python3
+fi
+
 json_field() {
-  python - "$1" "$2" <<'PY'
+  "$PY" - "$1" "$2" <<'PY'
 import json,sys
 doc=json.loads(sys.argv[1] or "null")
 if doc is None:

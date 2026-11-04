@@ -12,14 +12,26 @@
    ├─ /v1/auth/register|login|me → local_auth（ZERVI_DEV_AUTH=1）
    └─ 其余 fallback    → legacy stub v2 :5200
                             └─ consent / wechat(looma JWT) 落盘
- pg :55433 / genzltd_sim
+ pg :55433 / genzltd_sim   （仅 Windows 临时库；Mac 用本机 :5432/genzltd）
 ```
 
 演示职位需另调一次 `POST /v1/jobs/seed-demo`（幂等）；`up` 不自动灌。
 
 ## 一键起 / 收尾
 
-### Windows PowerShell（本机默认）
+### macOS（本机 ServBay Postgres）
+
+不拉起 `:55433` 临时库，也不停止已经在听 `:5432` 的 Postgres。连接用仓根 `.env` 的 `DATABASE_URL`（本机是 `127.0.0.1:5432/genzltd`）。`.tmp-pg/` 只放日志、PID 和 consent，已 gitignore。
+
+```bash
+bash scripts/local-dev-up/up-mac.sh
+bash scripts/local-dev-up/smoke_check.sh
+bash scripts/local-dev-up/down-mac.sh
+```
+
+`SKIP_BUILD=1` 跳过编译。Ollama 和 Tatha 仍按 `docs/local-full-test.md` 另开。
+
+### Windows PowerShell
 
 在 `zervi-rust` 仓根：
 
@@ -47,15 +59,13 @@ bash scripts/local-dev-up/down.sh
 | `REFRESH_ENV=1` | 强制重写 `.tmp-pg/runtime.env` |
 | `PG_BIN` | 覆盖 ServBay PostgreSQL 16 bin 路径 |
 
-运行态一律进 **`.tmp-pg/`**（已 gitignore）：数据目录、日志、PID、consent 落盘、runtime.env。
+Windows 的运行态进 **`.tmp-pg/`**（已 gitignore）：临时数据目录、日志、PID、consent 落盘、runtime.env。Mac 的数据库不在这个目录里，Postgres 仍是 ServBay 自己的数据目录；`.tmp-pg/` 在 Mac 上只有日志、PID 和 consent。
 
 ## 多机（Surface / Mac / Dell）
 
-**一机跑栈、多机跑开发者工具。** 推荐 ServBay 作栈主机；Surface / Mac / Dell 只改 `LOCAL_GATEWAY_ORIGIN` 指栈主机局域网 IP。
+**一机跑栈、多机跑开发者工具。** Windows 栈主机用 `up.ps1`；Mac 栈主机用 `up-mac.sh`，库是本机 `:5432/genzltd`。客户端只改 `LOCAL_GATEWAY_ORIGIN` 指栈主机局域网 IP。
 
-完整角色、防火墙、clone 纪律见 **[FLEET.md](./FLEET.md)**。`up` 结束会打印候选 `http://<LAN>:3333`；栈主机首次需管理员跑 `open-firewall-3333.ps1`。
-
-Mac **本刀不承栈**（脚本仍依赖 ServBay PG / Windows 杀端口）；Mac 只做客户端。
+完整角色、防火墙、clone 纪律见 **[FLEET.md](./FLEET.md)**。Windows 栈主机首次需管理员跑 `open-firewall-3333.ps1`。
 
 ## 小程序开关
 

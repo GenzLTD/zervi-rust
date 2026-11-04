@@ -2,7 +2,7 @@
 
 另一台机器自己把栈拉起来，再经 `http://127.0.0.1:3333` 复测。不要连到已经跑着的那台 Mac：`127.0.0.1` 指向的是执行命令的那一台。
 
-这次对照来自 2026-11-03 在 Mac 上的实跑，代码是 `zervi-rust` 分支 `feat/job-library-match`（`40b6ec1`，网关开放不鉴权的 `/v1/mbti`，职位匹配查本机职位库）。Windows 的 `scripts/local-dev-up/up.ps1` 是另一套：临时库 `genzltd_sim` 在 `:55433`，不起 Tatha。那套脚本在 Mac 上不能当本文件的启动方式。
+这次对照来自 2026-11-03 在 Mac 上的实跑，代码是 `zervi-rust` 分支 `feat/job-library-match`（`40b6ec1`，网关开放不鉴权的 `/v1/mbti`，职位匹配查本机职位库）。Windows 的 `up.ps1` / `up.sh` 是另一套：临时库 `genzltd_sim` 在 `:55433`，不起 Tatha。Mac 用 `scripts/local-dev-up/up-mac.sh`，数据库仍是本机 ServBay 的 `:5432/genzltd`。
 
 ## 要起来的进程
 
@@ -28,13 +28,13 @@ git checkout feat/job-library-match
 git clone git@github.com:GenzLTD/planetx-tatha.git
 ```
 
-微信桩不在 `feat/job-library-match` 上。从 `origin/main` 取出再放回仓根的 `scripts/local-dev-up/`：
+微信桩和 Windows 一键脚本都在 `scripts/local-dev-up/`。Mac 不要跑 `up.sh` / `up.ps1`：它们为 Windows ServBay 准备，会在 `.tmp-pg/data` 里 initdb 一个 `:55433/genzltd_sim`。这台机器用已经在跑的 ServBay Postgres。
 
 ```bash
-git fetch origin main
-mkdir -p scripts/local-dev-up
-git show origin/main:scripts/local-dev-up/legacy_stub_v2.py > scripts/local-dev-up/legacy_stub_v2.py
+bash scripts/local-dev-up/up-mac.sh
 ```
+
+它读取仓根 `.env` 的 `DATABASE_URL`，缺表时才灌 `shared/*.sql`，然后拉起 stub、resume、job、gateway。不启动、不停止 `:5432`。`.tmp-pg/` 只留日志和 consent，已写进 `.gitignore`。Ollama 与 Tatha 仍要按下一节另开；全量判定也可以不用 `up-mac.sh`，继续用手开的三个终端。
 
 工具：rustup 的 stable（`cargo` 可用）、Python 3.10 及以上、PostgreSQL、Ollama。`cargo` 若报 `File exists (os error 17)`，是 `~/.rustup` 指到了没挂上的磁盘，先修好工具链再编译。
 

@@ -16,7 +16,7 @@ Surface / Mac / Dell 开发者工具
 | **栈主机** | ServBay（已有 PG 16） | `up` / `smoke` / `down`；防火墙放行 **TCP 3333** |
 | **客户端** | Surface、Mac、Dell | clone 两仓；`USE_LOCAL_GATEWAY=true` + `LOCAL_GATEWAY_ORIGIN` 指栈主机 LAN IP |
 
-Dell / Surface 若自备 PostgreSQL 16，也可临时当栈主机；**Mac 本刀不承栈**（`up.sh` 仍绑 ServBay/`powershell` 杀端口），Mac 只做客户端。
+Dell / Surface 若自备 PostgreSQL 16，也可临时当栈主机。Mac 当栈主机时用 `up-mac.sh` / `down-mac.sh`，数据库是本机 ServBay 的 `:5432/genzltd`，不要跑 Windows 的 `up.sh`（那套会 initdb 到 `:55433`，并用 `powershell` 杀端口）。
 
 ## 栈主机一次准备
 
