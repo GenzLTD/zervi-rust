@@ -93,14 +93,14 @@ struct LoomaClaims {
 // 工具
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn dev_auth_enabled() -> bool {
+pub(crate) fn dev_auth_enabled() -> bool {
     matches!(
         std::env::var(ENV_DEV_AUTH).ok().as_deref(),
         Some("1") | Some("true") | Some("TRUE")
     )
 }
 
-fn err(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+pub(crate) fn err(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     (
         status,
         Json(json!({ "error": code, "message": message.into() })),
@@ -114,6 +114,50 @@ fn disabled() -> Response {
         "dev_auth_disabled",
         "本地开发账号体系未启用：请在 .env 设置 ZERVI_DEV_AUTH=1（生产环境请接入 Supabase Auth）",
     )
+}
+
+/// 本地 HS256 token 的 `sub`，与 `users.id` 相同。
+pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Response> {
+    let Some(secret) = jwt_secret() else {
+        return Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            "JWT_SECRET 未配置",
+        ));
+    };
+    let Some(raw) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "缺少 Authorization 头",
+        ));
+    };
+    let token = raw.trim().strip_prefix("Bearer ").unwrap_or(raw).trim();
+    if token.is_empty() {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "token 为空",
+        ));
+    }
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.validate_aud = false;
+    validation.set_issuer(&[JWT_ISSUER]);
+    match jsonwebtoken::decode::<LoomaClaims>(
+        token,
+        &DecodingKey::from_secret(secret.as_bytes()),
+        &validation,
+    ) {
+        Ok(data) => Ok(data.claims.sub),
+        Err(e) => Err(err(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            format!("token 无效或已过期：{e}"),
+        )),
+    }
 }
 
 fn jwt_secret() -> Option<String> {
@@ -164,7 +208,7 @@ fn mint_token(user: &UserInfo) -> Result<String, Response> {
     })
 }
 
-fn db_or_503(state: &AppState) -> Result<PgPool, Response> {
+pub(crate) fn db_or_503(state: &AppState) -> Result<PgPool, Response> {
     state.db.clone().ok_or_else(|| {
         err(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -443,41 +487,12 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         Ok(db) => db,
         Err(resp) => return resp,
     };
-    let Some(secret) = jwt_secret() else {
-        return err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            "JWT_SECRET 未配置",
-        );
-    };
-    let Some(raw) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) else {
-        return err(StatusCode::UNAUTHORIZED, "unauthorized", "缺少 Authorization 头");
-    };
-    let token = raw.trim().strip_prefix("Bearer ").unwrap_or(raw).trim();
-    if token.is_empty() {
-        return err(StatusCode::UNAUTHORIZED, "unauthorized", "token 为空");
-    }
-
-    // 与 looma 侧同口径：HS256 + 关掉 aud 校验（HS256 轨无 aud 语义）
-    let mut validation = Validation::new(Algorithm::HS256);
-    validation.validate_aud = false;
-    validation.set_issuer(&[JWT_ISSUER]);
-    let claims = match jsonwebtoken::decode::<LoomaClaims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &validation,
-    ) {
-        Ok(data) => data.claims,
-        Err(e) => {
-            return err(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                format!("token 无效或已过期：{e}"),
-            )
-        }
+    let sub = match bearer_sub(&headers) {
+        Ok(sub) => sub,
+        Err(resp) => return resp,
     };
 
-    match find_by_id(&db, &claims.sub).await {
+    match find_by_id(&db, &sub).await {
         Ok(Some(row)) => Json(row.info()).into_response(),
         Ok(None) => err(
             StatusCode::UNAUTHORIZED,

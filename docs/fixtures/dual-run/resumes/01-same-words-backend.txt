@@ -1,0 +1,1 @@
+张三，本科。三年 Python 后端，用 FastAPI 交付接口，管过 PostgreSQL 表结构和 Redis 缓存，写过鉴权与 Celery 异步任务，熟悉 SQL。期望 Python 后端工程师。

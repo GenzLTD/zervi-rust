@@ -1,0 +1,164 @@
+{
+  "catalog": "jobs/catalog.json",
+  "formula": "library_match.rs，门槛 0.15。只对这 4 条计算。",
+  "resumes": [
+    {
+      "file": "01-same-words-backend.txt",
+      "chars": 103,
+      "passed": [
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.774
+        }
+      ],
+      "all": [
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.774
+        },
+        {
+          "id": "pair-ml",
+          "title": "机器学习工程师",
+          "lexical_score": 0.04
+        },
+        {
+          "id": "pair-sec",
+          "title": "应用安全工程师",
+          "lexical_score": 0.037
+        },
+        {
+          "id": "pair-pm",
+          "title": "产品经理",
+          "lexical_score": 0.012
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "file": "02-paraphrase-backend.txt",
+      "chars": 90,
+      "passed": [],
+      "all": [
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.028
+        },
+        {
+          "id": "pair-sec",
+          "title": "应用安全工程师",
+          "lexical_score": 0.013
+        },
+        {
+          "id": "pair-ml",
+          "title": "机器学习工程师",
+          "lexical_score": 0.0
+        },
+        {
+          "id": "pair-pm",
+          "title": "产品经理",
+          "lexical_score": 0.0
+        }
+      ],
+      "status": "no_fit"
+    },
+    {
+      "file": "03-trap-pm-copies-api-words.txt",
+      "chars": 141,
+      "passed": [
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.254
+        }
+      ],
+      "all": [
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.254
+        },
+        {
+          "id": "pair-pm",
+          "title": "产品经理",
+          "lexical_score": 0.036
+        },
+        {
+          "id": "pair-ml",
+          "title": "机器学习工程师",
+          "lexical_score": 0.013
+        },
+        {
+          "id": "pair-sec",
+          "title": "应用安全工程师",
+          "lexical_score": 0.013
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "file": "04-same-words-ml.txt",
+      "chars": 79,
+      "passed": [
+        {
+          "id": "pair-ml",
+          "title": "机器学习工程师",
+          "lexical_score": 0.759
+        }
+      ],
+      "all": [
+        {
+          "id": "pair-ml",
+          "title": "机器学习工程师",
+          "lexical_score": 0.759
+        },
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.042
+        },
+        {
+          "id": "pair-sec",
+          "title": "应用安全工程师",
+          "lexical_score": 0.037
+        },
+        {
+          "id": "pair-pm",
+          "title": "产品经理",
+          "lexical_score": 0.012
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "file": "05-unrelated.txt",
+      "chars": 31,
+      "passed": [],
+      "all": [
+        {
+          "id": "pair-py",
+          "title": "Python 后端工程师",
+          "lexical_score": 0.014
+        },
+        {
+          "id": "pair-ml",
+          "title": "机器学习工程师",
+          "lexical_score": 0.013
+        },
+        {
+          "id": "pair-sec",
+          "title": "应用安全工程师",
+          "lexical_score": 0.013
+        },
+        {
+          "id": "pair-pm",
+          "title": "产品经理",
+          "lexical_score": 0.012
+        }
+      ],
+      "status": "no_fit"
+    }
+  ]
+}

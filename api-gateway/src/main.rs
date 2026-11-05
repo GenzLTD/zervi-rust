@@ -12,7 +12,10 @@ use std::{net::SocketAddr, sync::Arc};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{error, info, warn};
 
+mod consent;
+mod game_profile;
 mod local_auth;
+mod referral;
 mod tatha;
 
 #[derive(Clone)]
@@ -117,6 +120,17 @@ fn app() -> Router {
         .route("/v1/auth/register", post(local_auth::register))
         .route("/v1/auth/login", post(local_auth::login))
         .route("/v1/auth/me", get(local_auth::me))
+        // 本地画像：开关打开时读 game_profiles；关闭时仍转 :5200。
+        .route("/v1/game/profile", get(game_profile::profile))
+        .route("/v1/game/profile-sync", post(game_profile::sync))
+        // 任务完成：开关打开时落 mission_completions；关闭时仍转 :5200。
+        .route("/v1/game/mission-complete", post(game_profile::mission_complete))
+        // HR 画像分享：开关打开时写 share_codes；关闭时仍转 :5200。
+        .route("/v1/referral/create", post(referral::create))
+        .route("/v1/referral/profile-view/:code", get(referral::profile_view))
+        // 结果页签发分享链接前要先记下 profile_share 同意。
+        .route("/v1/compliance/consent/status", get(consent::status))
+        .route("/v1/compliance/consent/grant", post(consent::grant))
 
         // ── resume-service · /v1/resume/* (15) ──────────────────────────
         // 静态段优先于 :resume_id（契约 path_design.literal_before_param）：
@@ -256,7 +270,7 @@ async fn main() -> anyhow::Result<()> {
         std::env::var("ZERVI_DEV_AUTH").ok().as_deref(),
         Some("1") | Some("true") | Some("TRUE")
     ) {
-        info!("🔑 本地开发账号体系已启用：/v1/auth/register|login|me（生产请用 Supabase Auth）");
+        info!("🔑 本地开发账号体系已启用：/v1/auth/register|login|me、game profile、profile_share（生产请用 Supabase Auth）");
     }
 
     let app = app();
@@ -271,6 +285,9 @@ async fn main() -> anyhow::Result<()> {
     info!("   - /v1/mbti                   -> tatha (analyzer + career table, open)");
     info!("   - /v1/auth/verify            -> token introspection for tatha");
     info!("   - /v1/auth/register|login|me -> local dev auth (ZERVI_DEV_AUTH=1)");
+    info!("   - /v1/game/profile|profile-sync|mission-complete -> game_profiles/mission_completions when ZERVI_DEV_AUTH=1, else :5200");
+    info!("   - /v1/referral/create|profile-view -> share_codes when ZERVI_DEV_AUTH=1, else :5200");
+    info!("   - /v1/compliance/consent/status|grant -> consents when ZERVI_DEV_AUTH=1, else :5200");
     info!("   - /v1/resume/*          (15) -> resume-service");
     info!("   - /v1/jobs/*            (9)  -> job-service");
     info!("   - /v1/job-posts*        (5)  -> job-service (双轨 B)");
@@ -364,7 +381,7 @@ async fn route_to_upload_service(State(state): State<AppState>, req: Request) ->
 }
 
 /// 兜底：转发到 looma 单体后端（:5200），**保留完整原始 path+query**。
-async fn route_to_legacy_backend(State(state): State<AppState>, req: Request) -> Response {
+pub(crate) async fn route_to_legacy_backend(State(state): State<AppState>, req: Request) -> Response {
     let path_and_query = req
         .uri()
         .path_and_query()
