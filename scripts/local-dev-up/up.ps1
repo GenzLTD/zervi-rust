@@ -5,7 +5,9 @@ param(
   [switch]$RefreshEnv,
   [string]$LoomaEnv = ""
 )
-$ErrorActionPreference = "Stop"
+# 2026-11-05 实测修正：Stop 模式下 native 命令写 stderr（如 PG 未起时 pg_ctl status）
+# 会静默终止整个脚本（exit 1 无输出）。改 Continue，关键步骤显式查 $LASTEXITCODE。
+$ErrorActionPreference = "Continue"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Tmp = Join-Path $Root ".tmp-pg"
 $Data = Join-Path $Tmp "data"
@@ -13,11 +15,11 @@ $PidFile = Join-Path $Tmp "pids.txt"
 $RuntimeEnv = Join-Path $Tmp "runtime.env"
 $Store = Join-Path $Tmp "consent_store.json"
 $PgBin = if ($env:PG_BIN) { $env:PG_BIN } else { "C:\ServBay\packages\postgresql\16\bin" }
-New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
+New-Item -ItemType Directory -Force -Path $Tmp > $null 2>&1
 
 function Kill-Port([int]$Port) {
   Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue |
-    ForEach-Object { taskkill /F /PID $_.OwningProcess 2>$null | Out-Null }
+    ForEach-Object { taskkill /F /PID $_.OwningProcess > $null 2>&1 }
 }
 
 function Load-DotEnv([string]$Path) {
@@ -86,7 +88,7 @@ Write-Host "ROOT=$Root"
 # --- pg ---
 if (-not (Test-Path (Join-Path $Data "PG_VERSION"))) {
   Write-Host "[pg] initdb"
-  & "$PgBin\initdb.exe" -D $Data -U postgres --auth=trust --encoding=UTF8 --locale=C | Out-Null
+  & "$PgBin\initdb.exe" -D $Data -U postgres --auth=trust --encoding=UTF8 --locale=C > $null 2>&1
   $conf = Join-Path $Data "postgresql.conf"
   $text = Get-Content $conf -Raw
   if ($text -match '(?m)^#?port\s*=') { $text = $text -replace '(?m)^#?port\s*=.*', 'port = 55433' }
@@ -98,26 +100,32 @@ if (-not (Test-Path (Join-Path $Data "PG_VERSION"))) {
 $pgStatus = & "$PgBin\pg_ctl.exe" -D $Data status 2>&1
 if ($LASTEXITCODE -ne 0) {
   Write-Host "[pg] start :55433"
-  & "$PgBin\pg_ctl.exe" -D $Data -l (Join-Path $Tmp "pg.log") start | Out-Null
+  & "$PgBin\pg_ctl.exe" -D $Data -l (Join-Path $Tmp "pg.log") start > $null 2>&1
   Start-Sleep -Seconds 1
 } else { Write-Host "[pg] already running" }
 
-& "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d postgres -c "SELECT 1 FROM pg_database WHERE datname='genzltd_sim'" 2>$null | Out-Null
+& "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d postgres -c "SELECT 1 FROM pg_database WHERE datname='genzltd_sim'" > $null 2>&1
 $exists = & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='genzltd_sim'"
 if ($exists -ne "1") {
-  & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d postgres -c "CREATE DATABASE genzltd_sim;" | Out-Null
+  & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d postgres -c "CREATE DATABASE genzltd_sim;" > $null 2>&1
 }
 $hasDocs = & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d genzltd_sim -tAc "SELECT 1 FROM information_schema.tables WHERE table_name='documents'"
 if ($hasDocs -ne "1") {
-  & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d genzltd_sim -v ON_ERROR_STOP=1 -f (Join-Path $Root "shared\genzltd_schema_v0.3.sql") | Out-Null
+  & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d genzltd_sim -v ON_ERROR_STOP=1 -f (Join-Path $Root "shared\genzltd_schema_v0.3.sql") > $null 2>&1
 }
 $hasBl = & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d genzltd_sim -tAc "SELECT 1 FROM information_schema.tables WHERE table_name='resume_blacklist'"
 if ($hasBl -ne "1") {
-  & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d genzltd_sim -v ON_ERROR_STOP=1 -f (Join-Path $Root "shared\resume_blacklist_v0.1.sql") | Out-Null
+  & "$PgBin\psql.exe" -h 127.0.0.1 -p 55433 -U postgres -d genzltd_sim -v ON_ERROR_STOP=1 -f (Join-Path $Root "shared\resume_blacklist_v0.1.sql") > $null 2>&1
 }
 Write-Host "[pg] genzltd_sim ready"
 
-if ($RefreshEnv -or -not (Test-Path $RuntimeEnv)) { Write-RuntimeEnv } else { Write-Host "[env] reuse $RuntimeEnv" }
+# 2026-11-05 实测修正：reuse 前必须校验 DATABASE_URL 指向本脚本的临时库 :55433。
+# 曾踩坑：.tmp-pg\runtime.env 是从别的机器（Mac / 老 Pentium 机）遗留的旧配置，
+# DATABASE_URL 指向 ServBay :5432/zervi_local（该库没跑）→ 全部服务 pool timeout。
+if ($RefreshEnv -or -not (Test-Path $RuntimeEnv) -or
+    -not (Select-String -Path $RuntimeEnv -Pattern "DATABASE_URL=postgres://postgres@127\.0\.0\.1:55433/genzltd_sim" -Quiet)) {
+  Write-RuntimeEnv
+} else { Write-Host "[env] reuse $RuntimeEnv" }
 Apply-RuntimeEnv
 
 # --- build ---
@@ -126,9 +134,14 @@ $jobBin = Join-Path $Root "target\debug\job-service.exe"
 $gwBin = Join-Path $Root "target\debug\api-gateway.exe"
 if (-not $SkipBuild -and (-not (Test-Path $rsBin) -or -not (Test-Path $jobBin) -or -not (Test-Path $gwBin))) {
   Write-Host "[build] cargo build"
-  $cargoBin = "C:\ServBay\packages\rust\current\cargo\bin"
-  $rustcBin = "C:\ServBay\packages\rust\current\rustc\bin"
-  $env:PATH = "$cargoBin;$rustcBin;$env:PATH"
+  # 2026-11-05 实测修正：本机没有 MSVC link.exe，ServBay 自带 rustc 是 msvc host 编不动
+  # （含 build script 也按 host 编，--target gnu 救不了）。rustup default =
+  # 1.99.1-x86_64-pc-windows-gnu，gcc 走 WinLibs，产物正好落 target\debug。
+  $cargoBin = "C:\Users\szben\.cargo\bin"
+  if (-not (Test-Path "$cargoBin\cargo.exe")) {
+    $cargoBin = "C:\ServBay\packages\rust\current\cargo\bin"
+  }
+  $env:PATH = "$cargoBin;$env:PATH"
   Push-Location $Root
   cargo build -p resume-service -p job-service -p api-gateway
   Pop-Location
