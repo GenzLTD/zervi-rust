@@ -522,6 +522,27 @@ pub async fn ask(State(state): State<AppState>, mut req: Request) -> Response {
     proxy_request(&state.http_client, &target, req).await
 }
 
+/// `POST /v1/mbti` —— 不鉴权，原样转到 Tatha 的分析器端点。
+///
+/// 与 `/v1/ask` 不同：这里不校验 token、不注入身份头、不替换 Authorization。
+/// 下游只跑关键词分析器和职业表，没有配额，也没有中央大脑。
+pub async fn mbti(State(state): State<AppState>, req: Request) -> Response {
+    let base = match env_nonempty(ENV_TATHA_BASE_URL) {
+        Some(b) => b.trim_end_matches('/').to_string(),
+        None => {
+            error!("🚫 /v1/mbti rejected: {} not configured", ENV_TATHA_BASE_URL);
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "tatha upstream not configured",
+            )
+                .into_response();
+        }
+    };
+    let target = format!("{}/v1/mbti", base);
+    info!("🔄 /v1/mbti → {} (no auth)", target);
+    proxy_request(&state.http_client, &target, req).await
+}
+
 /// `GET /v1/auth/verify` —— 量子认证兼容端点（Tatha `QUANTUM_AUTH_URL` 指向此处）。
 ///
 /// 契约对齐 Tatha `src/tatha/api/auth.py::_verify_token_remote`：

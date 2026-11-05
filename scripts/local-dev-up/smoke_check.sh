@@ -11,8 +11,22 @@ FAIL=0
 ok() { echo "  ok  $*"; PASS=$((PASS + 1)); }
 bad() { echo "  FAIL $*"; FAIL=$((FAIL + 1)); }
 
+# ServBay 的 `python` 在 PATH 里，但是没装解释器时一调用就退出。
+# 以能执行 `import json` 为准，Mac 上通常是 python3。
+PY=""
+for _candidate in python3 python; do
+  if "$_candidate" -c 'import json' >/dev/null 2>&1; then
+    PY="$_candidate"
+    break
+  fi
+done
+if [[ -z "$PY" ]]; then
+  echo "找不到能执行的 Python。需要 python3（ServBay 的 python 垫片当前没有解释器）。" >&2
+  exit 1
+fi
+
 json_field() {
-  python - "$1" "$2" <<'PY'
+  "$PY" - "$1" "$2" <<'PY'
 import json,sys
 doc=json.loads(sys.argv[1] or "null")
 if doc is None:

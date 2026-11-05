@@ -1,0 +1,35 @@
+{
+  "company": "澄海科技",
+  "location": "深圳",
+  "note": "两边必须用这 4 条，且 jd 全文一致。公司、地点故意相同，避免用它们分辨岗位。",
+  "jobs": [
+    {
+      "id": "pair-py",
+      "title": "Python 后端工程师",
+      "company": "澄海科技",
+      "location": "深圳",
+      "jd": "负责 FastAPI 服务开发、PostgreSQL 表结构、Redis 缓存、接口鉴权和 Celery 异步任务。要求熟悉 Python 与 SQL，能独立交付后端接口。"
+    },
+    {
+      "id": "pair-ml",
+      "title": "机器学习工程师",
+      "company": "澄海科技",
+      "location": "深圳",
+      "jd": "负责 PyTorch 训练、RAG 检索、向量库、Embedding 和提示词评估。要求熟悉 NLP 与模型微调，能把检索结果接到问答链路。"
+    },
+    {
+      "id": "pair-sec",
+      "title": "应用安全工程师",
+      "company": "澄海科技",
+      "location": "深圳",
+      "jd": "负责威胁建模、权限审计、数据主权审查、漏洞复现和日志取证。要求熟悉 OWASP、加密策略和安全事件复盘。"
+    },
+    {
+      "id": "pair-pm",
+      "title": "产品经理",
+      "company": "澄海科技",
+      "location": "深圳",
+      "jd": "负责招聘产品的需求池、原型、用户访谈和验收标准。与研发一起评审范围，本人不写代码。要求熟悉路线图和 B 端流程。"
+    }
+  ]
+}
