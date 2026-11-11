@@ -1,17 +1,20 @@
-# 测试身份指引（四机对齐）
+# 测试身份指引（五机对齐）
 
-给 ServBay、Dell、Surface、Mac 对齐用。认的是同一个人，不是同一个登录框。
+给 ServBay、Dell、Surface、Mac、szpeter-Win 对齐用。认的是同一个人，不是同一个登录框。
 
-密码 `looma123` 只用于这四台的开发栈。不要拿去改天翼、腾讯、阿里、Vultr 上的生产账，也不要发到公开渠道。
+密码 `looma123` 只用于这五台的开发栈。不要拿去改天翼、腾讯、阿里、Vultr 上的生产账，也不要发到公开渠道。
 
 ## 谁持有账本
 
-一台栈主机持有账本，另外三台只做客户端。当前栈主机是 ServBay（这台 Mac）。Dell、Surface、另一台 Mac 只连它的局域网地址。
+一台栈主机持有账本，另外四台只做客户端。当前栈主机是 ServBay（这台 Mac）。Dell、Surface、Mac、szpeter-Win 只连它的局域网地址。
 
 | 机器 | 角色 | 做什么 |
 | --- | --- | --- |
-| ServBay | 栈主机 | 插名册、起 Looma、起 FlexJob 网关。把局域网 IP 发给另外三台 |
-| Dell、Surface、Mac | 客户端 | 只改入口地址。不复制 `looma.db`，不自起 `:5200`，不自起 FlexJob 的 MySQL，不注册新人 |
+| ServBay | 栈主机 | 持有两本账，开机起 Looma 与 FlexJob。唯一可以 seed、改 id、改 `principal_sub` 的机器。不固定业务角色，临时登录对完即停 |
+| Dell | 客户端 / 承揽人 | 只登 `13800001001` 与 `beta_free@looma.test`（`…0001`）。工人页：档案、认领、交付 |
+| Surface | 客户端 / 发包企业 | 只登 `13800001003` 与 `beta_pro@looma.test`（`…0003`）。发任务、验收 |
+| Mac | 客户端 / 运营 | 只登 `beta_admin@looma.test`（`…0004`）。审核。不进承揽交付 |
+| szpeter-Win | 客户端 / 支持者 | 只登 `beta_supporter@looma.test`（`…0002`）。权益档位。没有 FlexJob 手机号，不进工人页 |
 
 身份不在 PostgreSQL 里。
 
@@ -48,13 +51,15 @@ FlexJob 注册入参必须是 `Candidate`、`Recruiter`、`Admin`（首字母大
 
 - `official@szbolent.com.cn`：Looma 库里既有的一行，本次未动
 - `mp-devtools@local.test` / `Passw0rd!`：开发者工具随手注册的账号
-- 微信开发登录固定的 `sub` `a1111111-2222-4333-8444-555555555501`：令牌里的人，简历库不认
+- 微信开发登录固定的 `sub` `a1111111-2222-4333-8444-555555555501`：令牌里的人，简历库不认。本轮不测小程序入口，不把这个 `sub` 桥接到 `…0001`
 - `*.local.test`、`dev-*@local.test`：联调残留
 - 真人邮箱：清理测试数据时跳过
 
-人格结果用分享码进 FlexJob，不写进 `skills_json`。分享码本身不是身份。
+人格结果用分享码进 FlexJob，不写进 `skills_json`。分享码本身不是身份。106 起来之后，由 Dell 用承揽人把分享码绑到 `…0001` 的工人档案；106 不常开时这条链不测，不另设一台机器。
 
-## 发给另外三台
+一台机器只登上表里自己那一格。换角色换机器，不换号，也不把别的机器的 cookie 带过来。ServBay 对账不代替这四台的登录。栈主机每周可跑 `scripts/local-dev-up/check-identity.sh`，只读两本账，不改行。云上四台不在这支脚本里，脚本绿不代表云上没被插入测试行。
+
+## 发给四台客户端
 
 栈主机 = ServBay（Mac），局域网 IP `192.168.3.96`。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://192.168.3.96:3333`，Looma `http://192.168.3.96:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
 
@@ -68,7 +73,7 @@ ServBay 本机 2026-11-11 已按名册对齐并登录验收通过。下面是重
 
 ### 2. 把四个邮箱改成名册 id
 
-开发模式才会种入 beta 用户；生产模式跳过 `seed_beta_users()`。已有这四个邮箱时不要再插一行。没有订单、没有下游引用时，把 `id` 和 `principal_sub` 一起改成名册。已经有流水就保持现有 id，把查到的 id 写进发给三台的消息。
+开发模式才会种入 beta 用户；生产模式跳过 `seed_beta_users()`。已有这四个邮箱时不要再插一行。没有订单、没有下游引用时，把 `id` 和 `principal_sub` 一起改成名册。已经有流水就保持现有 id，把查到的 id 写进发给四台客户端的消息。
 
 启动迁移会执行 `UPDATE users SET principal_sub = id WHERE principal_sub 为空`。若先改主键、再让迁移把空的 `principal_sub` 填成旧 id，或者只对空值补 `principal_sub`，都会留下旧 id。改主键时必须同一条 `UPDATE` 写上新的 `principal_sub`。
 
@@ -122,12 +127,12 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 
 工人页登录打 `POST /api/v1/auth/login/password`，正文 `{"account":"13800001001","password":"looma123"}`。令牌 `sub` 必须是 `…0001`。`13800001003` 的 `sub` 必须是 `…0003`。
 
-## 三台客户端
+## 四台客户端
 
 1. 不复制 `looma.db`，不启动自己的 Looma，不启动 FlexJob 的 MySQL。
 2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.3.96:3333`。收工改回 `false`。
-3. 登录只用名册里的邮箱或手机号。开发者工具若要看到承揽人的简历和人格，就登录 `beta_free@looma.test`，不要走微信 stub 那个固定 `sub`。
-4. FlexJob 工人页的网关填 `http://192.168.3.96:3333`，账号用 `13800001001`。
+3. 只登自己那一格：Dell 用 `beta_free@looma.test` / `13800001001`，Surface 用 `beta_pro@looma.test` / `13800001003`，Mac 用 `beta_admin@looma.test`，szpeter-Win 用 `beta_supporter@looma.test`。不要走微信 stub 那个固定 `sub`。
+4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.3.96:3333`。Surface 用企业账号，不在工人页里登承揽人。
 
 客户端自检：
 
@@ -153,4 +158,4 @@ ServBay 本机已验收：
 
 四行 `principal_sub` 等于名册 id。FlexJob `adirp_auth.users` 只有这两个手机号。云上四台未动。
 
-另外三台登录后拿到的 id 必须和上表相同。承揽人的分享码只绑在 `…0001` 的工人档案上。
+另外四台登录后拿到的 id 必须和上表相同。承揽人的分享码只绑在 `…0001` 的工人档案上。
