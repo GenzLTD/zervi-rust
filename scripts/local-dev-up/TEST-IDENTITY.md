@@ -133,6 +133,7 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.3.96:3333`。收工改回 `false`。
 3. 只登自己那一格：Dell 用 `beta_free@looma.test` / `13800001001`，Surface 用 `beta_pro@looma.test` / `13800001003`，Mac 用 `beta_admin@looma.test`，szpeter-Win 用 `beta_supporter@looma.test`。不要走微信 stub 那个固定 `sub`。
 4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.3.96:3333`。Surface 用企业账号，不在工人页里登承揽人。
+5. 工人页网关输入框已自适应：从局域网打开自动推导 `http://<页面主机>:3333`，本机打开默认 `127.0.0.1:3333`（2026-11-12 起；旧缓存请强刷一次，sessionStorage 存过旧值的以输入框现值为准）。
 
 客户端自检：
 

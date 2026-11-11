@@ -105,7 +105,7 @@ fn app() -> Router {
     //   · 转发保留**完整原始 path+query**（不剥前缀）⇒ 下游服务可与 looma 逐字对齐
     //   · 鉴权**不在网关裁决**：Authorization 原样透传，由服务层按 looma 装饰器语义收口
     //   · 未迁移的 looma Blueprint 由 fallback 兜到 :5200
-    Router::new()
+    let router = Router::new()
         // ── 网关自有端点 ────────────────────────────────────────────────
         .route("/health", axum::routing::get(health_check))
         // GFCC ask 单入口：网关鉴权后转发到 Tatha 主仓（Python 中央大脑）
@@ -115,11 +115,8 @@ fn app() -> Router {
         // 量子认证兼容端点：Tatha 的 QUANTUM_AUTH_URL 指向此处
         .route("/v1/auth/verify", get(tatha::verify))
 
-        // ── 本地开发账号体系（邮箱 + 密码，ZERVI_DEV_AUTH=1 才启用）────────
-        // 生产走 Supabase Auth；这三条仅用于本地让客户端的 Required 级接口可用。
-        .route("/v1/auth/register", post(local_auth::register))
-        .route("/v1/auth/login", post(local_auth::login))
-        .route("/v1/auth/me", get(local_auth::me))
+        // 本地开发账号体系（register|login|me）改在链尾按 ZERVI_DEV_AUTH 条件注册；
+        // 关闭时不注册 ⇒ /v1/auth/* 落 fallback → :5200（looma 真账号面）。见链尾注释。
         // 本地画像：开关打开时读 game_profiles；关闭时仍转 :5200。
         .route("/v1/game/profile", get(game_profile::profile))
         .route("/v1/game/profile-sync", post(game_profile::sync))
@@ -243,14 +240,32 @@ fn app() -> Router {
         .route("/api/v1/slice/*path", any(route_to_jobfirst_slice))
         .route("/api/v1/company/*path", any(route_to_company_service))
         .route("/api/v1/upload/*path", any(route_to_upload_service))
+        // FlexJob 面保留：flexjob-service（:3008，本地由 FlexJob 树构建运行）。
+        // 缺这条会让工人页 / 企业侧的 /api/v1/flexjob/* 落 fallback 打到 looma :5200 变 404。
+        .route("/api/v1/flexjob/*path", any(route_to_flexjob_service))
         .route("/api/*path", any(route_to_legacy_backend))
 
         // ── 其余 looma Blueprint（poetry / game / trust / compliance /
         //    reports / ...）→ 仍在 :5200 ────────────────────────────────
         //    payment 已不再此列 —— 见上方 /v1/payment/apple/* 直通路由。
-        .fallback(route_to_legacy_backend)
-        .layer(cors)
-        .with_state(state)
+        .fallback(route_to_legacy_backend);
+
+    // ── 本地开发账号体系（邮箱 + 密码，ZERVI_DEV_AUTH=1 才注册）────────
+    // 生产走 Supabase Auth。开关关闭时不注册这三条静态路由 ⇒
+    // /v1/auth/register|login|me 落 fallback → :5200（looma 真账号面），
+    // 小程序 devtools 的 wechat 自动登录 / bind / login 链路因此始终可达
+    // （Surface 联调 2026-11-12：此前关闭时静态路由挡成 404/503，阻断自动登录）。
+    // 注意：条件追加必须在 .layer(cors) 之前，否则本地账号路由缺 CORS。
+    let router = if crate::local_auth::dev_auth_enabled() {
+        router
+            .route("/v1/auth/register", post(local_auth::register))
+            .route("/v1/auth/login", post(local_auth::login))
+            .route("/v1/auth/me", get(local_auth::me))
+    } else {
+        router
+    };
+
+    router.layer(cors).with_state(state)
 }
 
 #[tokio::main]
@@ -325,7 +340,7 @@ async fn route_to_application_service(State(state): State<AppState>, req: Reques
 }
 
 async fn route_to_company_service(State(state): State<AppState>, req: Request) -> Response {
-    route_to_service(&state, "company-service", 3006, req).await
+    route_to_service_short(&state, "company-service", 3006, req, "/api/v1/company").await
 }
 
 /// Apple 内购支付（paywall / 收据校验 / 订阅恢复）→ payment-service :3009。
@@ -346,12 +361,12 @@ async fn route_to_payment_service(State(state): State<AppState>, req: Request) -
 
 #[allow(dead_code)]
 async fn route_to_auth_service(State(state): State<AppState>, req: Request) -> Response {
-    route_to_service(&state, "auth-service", 3001, req).await
+    route_to_service_short(&state, "auth-service", 3001, req, "/api/v1/auth").await
 }
 
 #[allow(dead_code)]
 async fn route_to_user_service(State(state): State<AppState>, req: Request) -> Response {
-    route_to_service(&state, "user-service", 3002, req).await
+    route_to_service_short(&state, "user-service", 3002, req, "/api/v1/user").await
 }
 
 /// `/api/v1/slice/*` —— JobFirst M0 Slice（收件箱），终端侧 job_match 适配器入口。
@@ -377,7 +392,13 @@ async fn route_to_jobfirst_slice(State(state): State<AppState>, mut req: Request
 
 #[allow(dead_code)]
 async fn route_to_upload_service(State(state): State<AppState>, req: Request) -> Response {
-    route_to_service(&state, "upload-service", 3007, req).await
+    route_to_service_short(&state, "upload-service", 3007, req, "/api/v1/upload").await
+}
+
+/// FlexJob 面（工人页 / 企业侧）：flexjob-service 本地跑在 :3008（FlexJob 树构建）。
+/// 与 jobfirst-slice 同端口 —— 本机以在听的那个为准，网关不区分。
+async fn route_to_flexjob_service(State(state): State<AppState>, req: Request) -> Response {
+    route_to_service_short(&state, "flexjob-service", 3008, req, "/api/v1/flexjob").await
 }
 
 /// 兜底：转发到 looma 单体后端（:5200），**保留完整原始 path+query**。
@@ -436,6 +457,56 @@ async fn route_to_service(
     info!("🔄 Proxying to: {}", target_url);
 
     // 3. 转发请求（Authorization 原样透传，网关不做身份裁定）
+    proxy_request(&state.http_client, &target_url, req).await
+}
+
+/// FlexJob 面变体：下游服务是**短路径路由**（如 auth-service 的 `/login/password`、
+/// flexjob-service 的 `/tasks`），转发前剥掉 `/api/v1/<svc>` 前缀。
+/// 与 `route_to_service` 的差异仅此一处；Consul 发现 / fallback / 透传口径一致。
+/// （旧 FlexJob 网关即此行为；zervi-rust 网关 2026-11-12 接管 :3333 时为兼容工人页补齐。）
+async fn route_to_service_short(
+    state: &AppState,
+    service_name: &str,
+    fallback_port: u16,
+    req: Request,
+    prefix: &'static str,
+) -> Response {
+    let path_and_query = req
+        .uri()
+        .path_and_query()
+        .map(|pq| pq.as_str().to_string())
+        .unwrap_or_else(|| "/".to_string());
+    let stripped = path_and_query
+        .strip_prefix(prefix)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            warn!(
+                "⚠️  {} 未匹配前缀 {}，按原样转发",
+                path_and_query, prefix
+            );
+            path_and_query.clone()
+        });
+
+    let service_url = match state.service_discovery.discover_service(service_name).await {
+        Ok(Some(url)) => {
+            info!("✅ Discovered {} at {}", service_name, url);
+            url
+        }
+        Ok(None) => {
+            warn!(
+                "⚠️  Service {} not found in Consul, using fallback localhost:{}",
+                service_name, fallback_port
+            );
+            format!("http://localhost:{}", fallback_port)
+        }
+        Err(e) => {
+            error!("❌ Failed to discover service {}: {}", service_name, e);
+            format!("http://localhost:{}", fallback_port)
+        }
+    };
+
+    let target_url = format!("{}{}", service_url.trim_end_matches('/'), stripped);
+    info!("🔄 Proxying to: {}", target_url);
     proxy_request(&state.http_client, &target_url, req).await
 }
 
