@@ -148,6 +148,8 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 
 发任务和验收的界面入口另计，不在上表里。任务接口在 flexjob-service `:3008`。
 
+企业面补充口径（2026-11-12）：`create` 与 `join` 都要 supporter 及以上，free 返回 403，与候选池同一条线。已属某企业再 create 返回 409 `conflict`，与 join 的 409 对称，不会重复建企业。`profile.plan` 目前恒为 null（全仓无写入路由），前端不要拿它判断是否付费企业。
+
 客户端自检：
 
 ```bash

@@ -9,7 +9,7 @@ use axum::{
 };
 use common::entities::{candidates, enterprise_users, enterprises, invite_codes, sales_inquiries, users};
 use common::looma::{fail, now_tz, require_tier, resolve_principal, AppState, AuthMode, Principal};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -49,12 +49,18 @@ async fn create_enterprise(
     headers: HeaderMap,
     Json(body): Json<CreateBody>,
 ) -> Response {
-    let principal = match required(&state, &headers).await {
+    let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
         Err(r) => return r,
     };
     if body.name.trim().is_empty() {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "enterprise name required");
+    }
+    // 幂等保护（2026-11-12 Surface 联调发现）：create 原先无归属前置检查，
+    // 同账号连建两次会产生 2 个企业 + 2 条成员行，而 membership() 用 .one()
+    // 无 ORDER BY，此后 profile/candidates 读到哪条不确定。与 join 的 409 对称。
+    if membership(&state, &principal.user_id).await.is_some() {
+        return fail(StatusCode::CONFLICT, "conflict", "已经是某企业的成员");
     }
     let enterprise_id = uuid::Uuid::new_v4().to_string();
     let now = Some(now_tz());
@@ -101,7 +107,7 @@ async fn join_enterprise(
     headers: HeaderMap,
     Json(body): Json<JoinBody>,
 ) -> Response {
-    let principal = match required(&state, &headers).await {
+    let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -382,6 +388,8 @@ async fn supporter(state: &AppState, headers: &HeaderMap) -> Result<Principal, R
 async fn membership(state: &AppState, user_id: &str) -> Option<enterprise_users::Model> {
     enterprise_users::Entity::find()
         .filter(enterprise_users::Column::UserId.eq(user_id))
+        // 防御：即便历史脏数据产生多行，也保证读取确定性（早创建的为准）
+        .order_by_asc(enterprise_users::Column::CreatedAt)
         .one(&state.db)
         .await
         .ok()
