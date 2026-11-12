@@ -139,6 +139,15 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.110.119:3333`。Surface 用企业账号，不在工人页里登承揽人。
 5. 工人页网关输入框已自适应：从局域网打开自动推导 `http://<页面主机>:3333`，本机打开默认 `127.0.0.1:3333`（2026-11-12 起；旧缓存请强刷一次，sessionStorage 存过旧值的以输入框现值为准）。
 
+企业面是两条通路，各验各的：
+
+| 通路 | 后端 | 令牌 | 本轮 |
+| --- | --- | --- | --- |
+| `/v1/enterprise/*` | zervi-rust company-service `:3010` | Looma JWT（名册 `sub`） | Surface 主验。招聘画像与候选池：create、join、profile、candidates、import-share。空态是「不属于任何企业」，create 或 join 之后才有数据 |
+| `/api/v1/company/*` | FlexJob company-service `:3006` | FlexJob JWT（`adirp_auth`） | 收到此为止。承揽企业资质：verify、approve、reject。匿名 401、Looma 令牌 401、FlexJob 令牌 200 已验过，空库按现有语义即可 |
+
+发任务和验收的界面入口另计，不在上表里。任务接口在 flexjob-service `:3008`。
+
 客户端自检：
 
 ```bash
