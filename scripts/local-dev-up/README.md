@@ -44,6 +44,30 @@ powershell -File scripts/local-dev-up/down.ps1
 
 参数：`-SkipBuild`、`-RefreshEnv`、`-LoomaEnv <path>`。
 
+### 整栈验收 `verify-stack.ps1`
+
+`smoke_check.ps1` 证明「栈起了、网关注得进」；`verify-stack.ps1` 是**整栈验收面**：名册四人的身份/档位/签发方、FlexJob 手机号登录、各业务端口的读接口、档位隔离负例、已知缺口，以及 `config.ts` 的基址与实活基址是否一致。**只读**（只发登录 + GET，不 claim/create/join/upload），任何机器 clone 后跑同一张表。
+
+```powershell
+# 仓根执行；默认自动找兄弟目录 ../planetx-miniprogram
+powershell -ExecutionPolicy Bypass -File scripts/local-dev-up/verify-stack.ps1
+powershell -ExecutionPolicy Bypass -File scripts/local-dev-up/verify-stack.ps1 -Base http://192.168.3.96:3333
+powershell -ExecutionPolicy Bypass -File scripts/local-dev-up/verify-stack.ps1 -SkipSync -SkipTests   # 只跑 HTTP
+```
+
+| 参数 | 含义 |
+| --- | --- |
+| `-Base` | 不传时依次试 `config.ts` 的 `LOCAL_GATEWAY_ORIGIN`、已知局域网 IP、`127.0.0.1` |
+| `-Miniprogram` / `-ZerviRust` | 两个仓不在兄弟目录时显式指定 |
+| `-ReportDir` | 报告目录，默认 `.tmp-pg/roles/`（已 gitignore） |
+| `-SkipSync` | 不做 `git fetch` / ahead-behind 对比 |
+| `-SkipTests` | 不跑 jest 守卫用例（无 node_modules 时用它） |
+| `-SkipLooma` | 不直连 `:5200` |
+
+- 判据是 `FAIL=0`，报告落 `.tmp-pg/roles/stack-<yyyyMMdd-HHmm>.md`
+- 若每行都是 `code 0`，那是**基址错不是登录 bug**：用 `-Base` 指定当前网段（栈主机 IP 每轮通报，不写死）
+- 名册、端口、密码见 [TEST-IDENTITY.md](./TEST-IDENTITY.md)；`section 2` 只跑两个守卫用例，`config.test.ts` 在本地态本来就是红的
+
 ### Git Bash
 
 ```bash
