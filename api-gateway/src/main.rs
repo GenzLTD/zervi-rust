@@ -184,25 +184,27 @@ fn app() -> Router {
 
         // ── company-service · /v1/enterprise/* (8) ──────────────────────
         // 对外路径用 looma 的 enterprise 命名；crate 名保持 company-service（已拍板不改）
-        .route("/v1/enterprise/create", any(route_to_company_service))
-        .route("/v1/enterprise/join", any(route_to_company_service))
-        .route("/v1/enterprise/profile", any(route_to_company_service))
-        .route("/v1/enterprise/candidates", any(route_to_company_service))
+        // 端口挪到 :3010（2026-11-12）：:3006 被 FlexJob 树的 company-service 占用，
+        // 其路由形态不同（短路径、无 /v1/enterprise 面），企业面打过去只会得到空正文 404。
+        .route("/v1/enterprise/create", any(route_to_enterprise_service))
+        .route("/v1/enterprise/join", any(route_to_enterprise_service))
+        .route("/v1/enterprise/profile", any(route_to_enterprise_service))
+        .route("/v1/enterprise/candidates", any(route_to_enterprise_service))
         .route(
             "/v1/enterprise/candidate/:candidate_id",
-            any(route_to_company_service),
+            any(route_to_enterprise_service),
         )
         .route(
             "/v1/enterprise/candidates/import-share",
-            any(route_to_company_service),
+            any(route_to_enterprise_service),
         )
         .route(
             "/v1/enterprise/candidates/add",
-            any(route_to_company_service),
+            any(route_to_enterprise_service),
         )
         .route(
             "/v1/enterprise/contact-sales",
-            any(route_to_company_service),
+            any(route_to_enterprise_service),
         )
 
         // ── payment-service · /v1/payment/apple/* (3) ───────────────────
@@ -339,8 +341,16 @@ async fn route_to_application_service(State(state): State<AppState>, req: Reques
     route_to_service(&state, "application-service", 3005, req).await
 }
 
+/// FlexJob 面（`/api/v1/company/*`）：FlexJob 树 company-service :3006（短路径）。
 async fn route_to_company_service(State(state): State<AppState>, req: Request) -> Response {
     route_to_service_short(&state, "company-service", 3006, req, "/api/v1/company").await
+}
+
+/// 企业面（`/v1/enterprise/*`，8 条）：zervi-rust company-service，跑在 :3010
+/// （`COMPANY_PORT=3010`）。默认 3006 被 FlexJob 树同 crate 名服务占用，
+/// 2026-11-12 拍板企业路由整体让开；转发保留完整 path（该服务自身即 /v1/enterprise/*）。
+async fn route_to_enterprise_service(State(state): State<AppState>, req: Request) -> Response {
+    route_to_service(&state, "company-service", 3010, req).await
 }
 
 /// Apple 内购支付（paywall / 收据校验 / 订阅恢复）→ payment-service :3009。
