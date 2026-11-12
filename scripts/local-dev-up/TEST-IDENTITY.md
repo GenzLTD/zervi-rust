@@ -2,6 +2,8 @@
 
 给 ServBay、Dell、Surface、Mac、szpeter-Win 对齐用。认的是同一个人，不是同一个登录框。
 
+2026-11-12 日间只 Surface 参与：它按 `beta_free` → `beta_supporter` → `beta_pro` → `beta_admin` 逐个切换，核对 `…0001` 到 `…0004`。另外三台今天不登录。名册本身不改。
+
 密码 `looma123` 只用于这五台的开发栈。不要拿去改天翼、腾讯、阿里、Vultr 上的生产账，也不要发到公开渠道。
 
 ## 谁持有账本
@@ -61,7 +63,7 @@ FlexJob 注册入参必须是 `Candidate`、`Recruiter`、`Admin`（首字母大
 
 ## 发给四台客户端
 
-栈主机 = ServBay（Mac），局域网 IP `192.168.3.96`。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://192.168.3.96:3333`，Looma `http://192.168.3.96:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
+栈主机 = ServBay（Mac），局域网 IP `192.168.110.119`。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://192.168.110.119:3333`，Looma `http://192.168.110.119:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
 
 ## 栈主机做一次
 
@@ -130,16 +132,16 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 ## 四台客户端
 
 1. 不复制 `looma.db`，不启动自己的 Looma，不启动 FlexJob 的 MySQL。
-2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.3.96:3333`。收工改回 `false`。
+2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.110.119:3333`。收工改回 `false`。
 3. 只登自己那一格：Dell 用 `beta_free@looma.test` / `13800001001`，Surface 用 `beta_pro@looma.test` / `13800001003`，Mac 用 `beta_admin@looma.test`，szpeter-Win 用 `beta_supporter@looma.test`。不要走微信 stub 那个固定 `sub`。
-4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.3.96:3333`。Surface 用企业账号，不在工人页里登承揽人。
+4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.110.119:3333`。Surface 用企业账号，不在工人页里登承揽人。
 5. 工人页网关输入框已自适应：从局域网打开自动推导 `http://<页面主机>:3333`，本机打开默认 `127.0.0.1:3333`（2026-11-12 起；旧缓存请强刷一次，sessionStorage 存过旧值的以输入框现值为准）。
 
 客户端自检：
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.3.96:3333/health"
-curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.3.96:5200/health"
+curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.110.119:3333/health"
+curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.110.119:5200/health"
 ```
 
 返回 `200` 再登录。登录成功后看返回的用户 id，对不上名册就停，不要在本机再注册一个。
