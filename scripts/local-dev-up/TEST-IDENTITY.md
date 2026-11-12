@@ -22,7 +22,7 @@
 
 - Looma 认人账本是 SQLite：`looma-zervi/backend/data/looma.db`，由 `DATABASE_PATH` 指定（相对 `backend/`，默认 `./data/looma.db`）。`./dev.sh` 首次起服后听 `*:5200`。
 - `dev.sh` 里的 `PG_DATABASE=looma`、`PG_PORT=5433` 是 pgvector 诗词向量库。当前没起，也不管登录身份。
-- 本机 PostgreSQL `:5432` 上有一个 43 行 `users` 的 `looma` 库和一个空的 `genzltd` 库。Looma 后端不连它们。不要往这两本库里插名册。
+- 本机 PostgreSQL `:5432` 的 `looma` 库 Looma 后端不连，不要往那里插名册。`genzltd.users` 另有四条影子行：`id`、邮箱、`role`、`tier` 与名册一致，`password_hash` 为空。它们只给 resume / job / company 按令牌 `sub` 查人，不能用来登录。登录仍只在 SQLite 这一本。
 - FlexJob 承揽账在 Docker MySQL `127.0.0.1:3308`，库 `adirp_auth`，用户 `root`，密码 `flexjob_root`。宿主 `:3306` 是另一套 MariaDB，没有这张用户表。
 
 ```bash

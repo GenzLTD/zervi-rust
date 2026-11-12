@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# 只读对账：Looma SQLite 四个 beta 邮箱 + FlexJob 两个手机号是否仍是名册 id。
-# 不 seed、不 UPDATE、不连 :5432 / :3306、不连云上四台。
+# 只读对账：Looma SQLite 四个 beta 邮箱、FlexJob 两个手机号、
+# genzltd 四条无口令影子行是否仍是名册 id。
+# 不 seed、不 UPDATE、不连 :3306、不连云上四台。
+# genzltd 在本机 :5432，密码可用 GENZLTD_PASSWORD 覆盖（默认 postgres）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -62,6 +64,23 @@ if [[ "$flex_n" == "2" ]]; then
 else
   bad "flexjob users want 2 got ${flex_n:-<missing>}"
 fi
+
+expect_genzltd() {
+  local email="$1" id="$2" role="$3" tier="$4"
+  local got
+  got="$(PGPASSWORD="${GENZLTD_PASSWORD:-postgres}" psql -h 127.0.0.1 -U postgres -d genzltd -At -c \
+    "SELECT id || '|' || role || '|' || tier || '|' || CASE WHEN password_hash IS NULL OR password_hash = '' THEN 'empty' ELSE 'set' END FROM users WHERE email = '$email';" 2>/dev/null | tr -d '\r')"
+  if [[ "$got" == "$id|$role|$tier|empty" ]]; then
+    ok "genzltd $email $id"
+  else
+    bad "genzltd $email want $id|$role|$tier|empty got ${got:-<missing>}"
+  fi
+}
+
+expect_genzltd beta_free@looma.test      00000000-0000-4000-8000-000000000001 user  free
+expect_genzltd beta_supporter@looma.test 00000000-0000-4000-8000-000000000002 user  supporter
+expect_genzltd beta_pro@looma.test       00000000-0000-4000-8000-000000000003 user  pro
+expect_genzltd beta_admin@looma.test     00000000-0000-4000-8000-000000000004 admin pro
 
 if [[ "$fail" -ne 0 ]]; then
   exit 1

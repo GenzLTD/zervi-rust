@@ -101,7 +101,9 @@ Surface 报告 P1-1：「发任务 / 验收」从哪个 UI 进（admin-web？小
 - 云上四台（天翼/腾讯/阿里/Vultr）不进对账、不插数。
 - `/api/v1/slice/*` 现指向 :3008（被 FlexJob flexjob-service 占用）；jobfirst-claw 要用 slice 时需先解端口冲突，本轮不碰。
 - `check-identity.sh` 仅栈主机执行（依赖本机 looma.db + flexjob-mysql 容器 + sqlite3）。
-- FlexJob 的 flexjob-service（:3008）、auth-service（:3001）二进制来自 FlexJob 树 debug 构建，进程由栈主机持有；重启机器后按 `worker-web` 所在树的启动脚本拉起，顺序：MySQL 容器 → Redis → auth/flexjob-service → 网关（zervi-rust，`ZERVI_DEV_AUTH=0`）→ Looma `./dev.sh`。
+- FlexJob 的 flexjob-service（:3008）、auth-service（:3001）二进制来自 FlexJob 树 debug 构建，进程由栈主机持有；重启机器后按 `worker-web` 所在树的启动脚本拉起，顺序：MySQL 容器 → Redis → auth/flexjob/user/company-service（FlexJob :3001/:3002/:3006/:3008）→ 网关（zervi-rust，`ZERVI_DEV_AUTH=0`）→ Looma `./dev.sh`。
+- zervi-rust 服务域（11-12 补起）：resume :3003、job :3004、application :3005、payment :3009、company :3010（企业面 `/v1/enterprise/*` 已从 FlexJob 的 :3006 挪到此处）。**启动时必须带 looma 的 `JWT_SECRET` 覆盖**（`export JWT_SECRET=$(grep -E '^JWT_SECRET=' /Applications/ServBay/www/looma-zervi/backend/.env | cut -d= -f2)`），否则名册令牌验不过。
+- 已拍板：`genzltd.users` 有四条无口令影子行（id 与名册一致）。`/v1/enterprise/profile` 对 `beta_pro` 返回 404「不属于任何企业」，不再是 401 `user not found`。这四行不能用来登录。
 
 ## 六、回滚预案
 
