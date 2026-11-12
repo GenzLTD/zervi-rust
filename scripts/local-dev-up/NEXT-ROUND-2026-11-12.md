@@ -57,11 +57,11 @@
 
 ```bash
 # ① devtools 自动登录链（隐私门→同意→wx.login dev）
-curl -s -X POST http://192.168.3.96:3333/v1/auth/wechat \
+curl -s -X POST http://<栈主机IP>:3333/v1/auth/wechat \
   -H 'Content-Type: application/json' -d '{"code":"dev"}'        # 200，iss=looma
 
 # ② 名册号邮箱登录（经网关落 Looma 真账）
-curl -s -X POST http://192.168.3.96:3333/v1/auth/login \
+curl -s -X POST http://<栈主机IP>:3333/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"beta_pro@looma.test","password":"looma123"}'     # user.id = …0003
 ```
@@ -70,7 +70,7 @@ PASS 后 Surface 回执；**四台客户端仍各登自己那一格**，id 对�
 
 ### R2 · Dell 工人页自适应复测
 
-工人页 `#api` 输入框已按页面 host 自适应：从局域网打开自动填 `http://192.168.3.96:3333`。Dell **强刷一次**（Ctrl+F5）；若 sessionStorage 存过旧值，以输入框现值为准手改一次后即被记住。验收标准：不手改输入框直接登录成功，令牌 sub = `…0001`。
+工人页 `#api` 输入框按**页面 host** 自适应：取当前 host 只保留端口 3333（本机打开默认 `127.0.0.1:3333`），与具体 IP 无关——栈主机换网段无需手改。Dell **强刷一次**（Ctrl+F5）；若 sessionStorage 存过旧值，以输入框现值为准手改一次后即被记住。验收标准：不手改输入框直接登录成功，令牌 sub = `…0001`。
 
 ### R3 · 企业面入口（待拍板后执行）
 

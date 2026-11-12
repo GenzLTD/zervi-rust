@@ -2,6 +2,8 @@
 
 给 ServBay、Dell、Surface、Mac、szpeter-Win 对齐用。认的是同一个人，不是同一个登录框。
 
+栈主机入口 **IP 以栈主机当次通报为准**，端口固定 `3333`（网关）/ `5200`（Looma）/ `5670`（工人页）。本文件不写死 IP；唯一需要写死 IP 的地方是客户端 `planetx-miniprogram/packages/miniprogram/utils/config.ts` 的 `LOCAL_GATEWAY_ORIGIN`（编译期常量，其余派生值由它推导）。本轮通报（2026-11-12）：`192.168.110.119`；旧的 `192.168.3.96` 随网段切换已失效。
+
 2026-11-12 日间只 Surface 参与：它按 `beta_free` → `beta_supporter` → `beta_pro` → `beta_admin` 逐个切换，核对 `…0001` 到 `…0004`。另外三台今天不登录。名册本身不改。
 
 密码 `looma123` 只用于这五台的开发栈。不要拿去改天翼、腾讯、阿里、Vultr 上的生产账，也不要发到公开渠道。
