@@ -2,7 +2,7 @@
 
 给 ServBay、Dell、Surface、Mac、szpeter-Win 对齐用。认的是同一个人，不是同一个登录框。
 
-栈主机入口 **IP 以栈主机当次通报为准**，端口固定 `3333`（网关）/ `5200`（Looma）/ `5670`（工人页）。本文件不写死 IP；唯一需要写死 IP 的地方是客户端 `planetx-miniprogram/packages/miniprogram/utils/config.ts` 的 `LOCAL_GATEWAY_ORIGIN`（编译期常量，其余派生值由它推导）。本轮通报（2026-11-12）：`192.168.110.119`；旧的 `192.168.3.96` 随网段切换已失效。
+栈主机入口 **IP 以栈主机当次通报为准**，端口固定 `3333`（网关）/ `5200`（Looma）/ `5670`（工人页）。本文件里的地址只是当次通报，不是永久入口；唯一需要写进代码的是客户端 `planetx-miniprogram/packages/miniprogram/utils/config.ts` 的 `LOCAL_GATEWAY_ORIGIN`（编译期常量，其余派生值由它推导）。当次通报（2026-11-12 傍晚，`en0`）：`192.168.3.96`。上午的 `192.168.110.119` 已不在这块网卡上，不要再用。
 
 2026-11-12 日间只 Surface 参与：它按 `beta_free` → `beta_supporter` → `beta_pro` → `beta_admin` 逐个切换，核对 `…0001` 到 `…0004`。另外三台今天不登录。名册本身不改。
 
@@ -65,7 +65,7 @@ FlexJob 注册入参必须是 `Candidate`、`Recruiter`、`Admin`（首字母大
 
 ## 发给四台客户端
 
-栈主机 = ServBay（Mac），局域网 IP `192.168.110.119`。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://192.168.110.119:3333`，Looma `http://192.168.110.119:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
+栈主机 = ServBay（Mac），局域网 IP `192.168.3.96`。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://192.168.3.96:3333`，Looma `http://192.168.3.96:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
 
 ## 栈主机做一次
 
@@ -134,9 +134,9 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 ## 四台客户端
 
 1. 不复制 `looma.db`，不启动自己的 Looma，不启动 FlexJob 的 MySQL。
-2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.110.119:3333`。收工改回 `false`。
+2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.3.96:3333`。收工改回 `false`。
 3. 只登自己那一格：Dell 用 `beta_free@looma.test` / `13800001001`，Surface 用 `beta_pro@looma.test` / `13800001003`，Mac 用 `beta_admin@looma.test`，szpeter-Win 用 `beta_supporter@looma.test`。不要走微信 stub 那个固定 `sub`。
-4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.110.119:3333`。Surface 用企业账号，不在工人页里登承揽人。
+4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.3.96:3333`。Surface 用企业账号，不在工人页里登承揽人。
 5. 工人页网关输入框已自适应：从局域网打开自动推导 `http://<页面主机>:3333`，本机打开默认 `127.0.0.1:3333`（2026-11-12 起；旧缓存请强刷一次，sessionStorage 存过旧值的以输入框现值为准）。
 
 企业面是两条通路，各验各的：
@@ -153,8 +153,8 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 客户端自检：
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.110.119:3333/health"
-curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.110.119:5200/health"
+curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.3.96:3333/health"
+curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.3.96:5200/health"
 ```
 
 返回 `200` 再登录。登录成功后看返回的用户 id，对不上名册就停，不要在本机再注册一个。
