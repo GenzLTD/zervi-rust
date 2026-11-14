@@ -108,8 +108,18 @@ fn app() -> Router {
     let router = Router::new()
         // ── 网关自有端点 ────────────────────────────────────────────────
         .route("/health", axum::routing::get(health_check))
-        // GFCC ask 单入口：网关鉴权后转发到 Tatha 主仓（Python 中央大脑）
-        .route("/v1/ask", post(tatha::ask))
+        // ── /v1/ask 归属（2026-11-14 改判）───────────────────────────────
+        // 原先在此特判到 Tatha :8010（GFCC ask 单入口）。实测四端契约是 3:1 ——
+        // 小程序 `shared-core/types/chat.ts`、iOS `APIClient.swift:333`、
+        // `PlanetX-harmony-deveco/.../AiChatPage.ets:31` 都发 `{query, session_history}`
+        // 读 `answer/sources`；只有 `PlanetX-harmony` 主克隆发 `{message}` 读
+        // `{intent, result.message}`。Tatha 的 `/v1/ask`（`src/tatha/api/schemas.py:13`）
+        // 只认 `message`、返回里**没有 answer 字段**，与多数端相反；且其 `.env` 三个
+        // LLM key 全空。真实现客户端契约的是 looma :5200
+        // （`backend/src/api/routes/ask_routes.py:123`，query → answer，DeepSeek 已配）。
+        // ⇒ 取消特判，`/v1/ask` 走链尾 fallback 到 :5200。
+        // Tatha 侧仅保留 /v1/mbti（无鉴权、无配额、纯分析器）与 /v1/auth/verify。
+        // .route("/v1/ask", post(tatha::ask))
         // MBTI 短路径：不鉴权，原样转到 Tatha POST /v1/mbti（分析器 + 职业表）
         .route("/v1/mbti", post(tatha::mbti))
         // 量子认证兼容端点：Tatha 的 QUANTUM_AUTH_URL 指向此处
