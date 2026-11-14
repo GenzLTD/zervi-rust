@@ -108,6 +108,30 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
     }
 }
 
+/// JWT 里的邮箱：looma 签在顶层 `email`，supabase 有时塞在 `user_metadata.email`。
+fn claims_email(claims: &Claims) -> Option<String> {
+    claims
+        .email
+        .clone()
+        .filter(|e| !e.is_empty())
+        .or_else(|| {
+            claims
+                .user_metadata
+                .as_ref()
+                .and_then(|m| m.get("email"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+}
+
+/// 与 `api-gateway::local_auth::email_hash` / THOMAS 生态同一口径：`sha256(trim+lower)`。
+fn email_hash(email: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(email.trim().to_lowercase().as_bytes());
+    hex::encode(hasher.finalize())
+}
+
 fn guest() -> Principal {
     let id = uuid::Uuid::new_v4().simple().to_string();
     Principal {
@@ -170,9 +194,113 @@ async fn load_user(
             .one(&state.db)
             .await
             .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
-        return Ok(user.map(principal_from_user));
-    }
+        if let Some(user) = user {
+            return Ok(Some(principal_from_user(user)));
+        }
 
+        // JIT 投影（2026-11-14）：
+        // 账号权威源已经收到 Looma（注册/登录在 :5200，token `iss=looma`），
+        // 而 resume/job/application/company 仍按 `users.id` 取 tier/role 与外键。
+        // 老库账号由 migrate_identity.py 平移过（id 两边一致），**新注册账号在 PG 里没有行**，
+        // 于是所有 `AuthMode::Required` 端点统一 401 user not found（冒烟实测 3 步全挂）。
+        //
+        // 这里的建档不是 P0-1 说的"孤儿用户"：`sub` 就是 Looma 的主键，落行 id 与之一致，
+        // 不存在"猜一个 uid 对应谁"的问题。`NoAutoCreate`（写钱路径）仍然拒绝隐式建档。
+        if !provision.allows_auto_create() {
+            tracing::warn!(
+                looma_user_id = %claims.sub,
+                email = ?claims_email(claims),
+                "identity: looma 账号在 PG 无投影行，策略=NoAutoCreate，拒绝隐式建档（409 need_link）"
+            );
+            return Err(need_link(
+                &claims.sub,
+                claims_email(claims).as_deref(),
+                "unlinked_login",
+                "该 looma 账号尚未在业务库建档；请先显式建档，再重试",
+            ));
+        }
+
+        let email = claims_email(claims);
+        let now = super::now_tz();
+        let created = users::ActiveModel {
+            id: Set(claims.sub.clone()),
+            email: Set(email.clone()),
+            email_hash: Set(email.as_deref().map(email_hash)),
+            password_hash: Set(None),
+            wechat_openid: Set(None),
+            // looma 账号不走 supabase 绑定，此列必须留空，否则会被当成"已绑定的 supabase 行"。
+            supabase_uid: Set(None),
+            name: Set(None),
+            tier: Set(Some("free".into())),
+            role: Set(Some("user".into())),
+            is_early_adopter: Set(None),
+            created_at: Set(Some(now)),
+            updated_at: Set(Some(now)),
+        }
+        .insert(&state.db)
+        .await;
+
+        return match created {
+            Ok(user) => {
+                tracing::info!(
+                    user_id = %user.id,
+                    email = ?email,
+                    "identity: 为 looma 账号 JIT 建 PG 投影行（tier=free）"
+                );
+                Ok(Some(principal_from_user(user)))
+            }
+            Err(e) => {
+                // 同一账号的首个并发请求可能双双 miss；主键冲突时重读一次即可，
+                // 不要返回 500 —— 否则并发首屏会随机 401/500。
+                let again = users::Entity::find_by_id(claims.sub.clone())
+                    .one(&state.db)
+                    .await
+                    .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+                if let Some(user) = again {
+                    return Ok(Some(principal_from_user(user)));
+                }
+
+                // 2026-11-14（v2.9）：`users.email` 是唯一键，「同一邮箱、不同 id」不是并发竞态，
+                // 而是身份漂移（两侧账本各有一套 id）。这类冲突以前落到 500 server_error，
+                // 把数据问题伪装成服务故障：种子账号 beta_*@looma.test 在 PG 是名册 id `…0001~0004`、
+                // 在 Looma 是 uuid4，四个账号的 resume 面全线 500。
+                // 改成 409 + 明确 code，并把两个 id 都写出来，便于对账后决定改哪一侧。
+                if let Some(email) = email.as_deref() {
+                    let by_email = users::Entity::find()
+                        .filter(users::Column::Email.eq(email.to_string()))
+                        .one(&state.db)
+                        .await
+                        .map_err(|e| {
+                            fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string())
+                        })?;
+                    if let Some(other) = by_email {
+                        tracing::error!(
+                            sub = %claims.sub,
+                            pg_user_id = %other.id,
+                            email_hash = ?other.email_hash,
+                            "identity: 同一邮箱在业务库已属于另一个 id（身份漂移），拒绝 JIT 建档"
+                        );
+                        return Err(fail(
+                            StatusCode::CONFLICT,
+                            "identity_conflict",
+                            format!(
+                                "该 looma 账号（sub={}）的邮箱在业务库已属于另一用户（id={}）：\
+                                 两侧 id 不一致，JIT 建档被拒。需先把两侧 id 对齐（见 \
+                                 scripts/local-dev-up/TEST-IDENTITY.md 名册），再重试。",
+                                claims.sub, other.id
+                            ),
+                        ));
+                    }
+                }
+
+                Err(fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    format!("identity: looma 账号 JIT 建档失败：{e}"),
+                ))
+            }
+        };
+    }
     // ① 已绑定：`users.supabase_uid == sub` —— 唯一可信的稳定命中。
     let existing = users::Entity::find()
         .filter(users::Column::SupabaseUid.eq(claims.sub.clone()))
@@ -183,18 +311,7 @@ async fn load_user(
         return Ok(Some(principal_from_user(user)));
     }
 
-    let email = claims
-        .email
-        .clone()
-        .filter(|e| !e.is_empty())
-        .or_else(|| {
-            claims
-                .user_metadata
-                .as_ref()
-                .and_then(|m| m.get("email"))
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        });
+    let email = claims_email(claims);
 
     // ② 未绑定但 email 命中历史行：这是"绑定"（link），不是"建档"，两种策略都放行。
     //    生产库 users.email **没有 UNIQUE 约束**，命中多行时不能瞎挑一行绑，交人工处理。
@@ -340,6 +457,29 @@ pub fn require_tier(principal: &Principal, min_tier: &str) -> Result<(), Respons
 mod tests {
     use super::*;
     use axum::body::to_bytes;
+
+    /// JIT 建档写进 `users.email_hash` 的值必须与网关 local_auth 同口径，
+    /// 否则同一邮箱在 THOMAS 侧会被算成两个人。
+    #[test]
+    fn email_hash_matches_gateway_normalization() {
+        assert_eq!(email_hash("Foo@Bar.com"), email_hash("  foo@bar.com "));
+        assert_eq!(email_hash("a@b.c").len(), 64, "sha256 十六进制应为 64 字符");
+    }
+
+    #[test]
+    fn claims_email_falls_back_to_user_metadata() {
+        let mut claims = Claims {
+            sub: "u1".into(),
+            email: None,
+            user_metadata: None,
+        };
+        assert_eq!(claims_email(&claims), None);
+        claims.user_metadata = Some(serde_json::json!({ "email": "x@y.z" }));
+        assert_eq!(claims_email(&claims), Some("x@y.z".to_string()));
+        // 顶层 email 为空串时也走 user_metadata，不把 "" 当邮箱写库
+        claims.email = Some(String::new());
+        assert_eq!(claims_email(&claims), Some("x@y.z".to_string()));
+    }
 
     #[test]
     fn provision_gates_implicit_creation() {

@@ -89,6 +89,28 @@ async fn gate(
     Ok(principal)
 }
 
+/// 写路径专用闸：`AuthMode::Optional` 但"带了 token 却解析不出用户"时**不降级成 guest**。
+///
+/// 2026-11-14 冒烟实证：新账号在 PG 没有 users 行 → `resolve_principal` 返回 None →
+/// Optional 分支降级成 `guest-xxxx` → ingest 把简历写在这条游客名下并回 200，
+/// 紧接着 list 401：HTTP 成功、数据实际丢失（正是"假成功"）。
+/// 游客（不带 Authorization）照旧放行，带 token 就必须解析成真人。
+async fn gate_write(
+    state: &AppState,
+    headers: &HeaderMap,
+    consent: Option<&str>,
+) -> Result<Principal, Response> {
+    let principal = gate(state, headers, AuthMode::Optional, consent).await?;
+    if principal.guest && headers.contains_key(axum::http::header::AUTHORIZATION) {
+        return Err(fail(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "token 无法解析为用户，拒绝以 guest 身份写入",
+        ));
+    }
+    Ok(principal)
+}
+
 fn owner_filter(user_id: &str) -> Condition {
     Condition::all()
         .add(documents::Column::DocType.eq("resume"))
@@ -109,7 +131,7 @@ async fn parse_resume(
     headers: HeaderMap,
     Json(body): Json<ParseBody>,
 ) -> Response {
-    let principal = match gate(&state, &headers, AuthMode::Optional, Some("jobseeker_core")).await {
+    let principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -131,7 +153,7 @@ async fn upload_resume(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
-    let principal = match gate(&state, &headers, AuthMode::Optional, Some("jobseeker_core")).await {
+    let principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -214,7 +236,7 @@ async fn ingest_resume(
     headers: HeaderMap,
     Json(body): Json<IngestBody>,
 ) -> Response {
-    let principal = match gate(&state, &headers, AuthMode::Optional, Some("jobseeker_core")).await {
+    let principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -283,7 +305,7 @@ async fn improve_resume(
     headers: HeaderMap,
     Json(body): Json<ImproveBody>,
 ) -> Response {
-    let _principal = match gate(&state, &headers, AuthMode::Optional, Some("jobseeker_core")).await {
+    let _principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };

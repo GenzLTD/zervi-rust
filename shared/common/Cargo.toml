@@ -14,6 +14,9 @@ uuid.workspace = true
 sea-orm.workspace = true
 jsonwebtoken.workspace = true
 reqwest.workspace = true
+# JIT 建档时算 users.email_hash（与 api-gateway 的 local_auth 同口径）
+sha2.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

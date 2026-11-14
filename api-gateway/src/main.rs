@@ -263,6 +263,10 @@ fn app() -> Router {
             .route("/v1/auth/register", post(local_auth::register))
             .route("/v1/auth/login", post(local_auth::login))
             .route("/v1/auth/me", get(local_auth::me))
+            // iOS 冷启动校验与小程序 authApi.profile() 打的是 /v1/auth/profile
+            //（字段对齐 looma 233e2ca）。dev-auth 关闭时不注册这条，
+            // 仍落 fallback → :5200 真账号面，与上面三条同口径。
+            .route("/v1/auth/profile", get(local_auth::me))
     } else {
         router
     };
