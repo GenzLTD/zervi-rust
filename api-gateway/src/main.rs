@@ -165,6 +165,11 @@ fn app() -> Router {
         .route("/v1/jobs/upload", any(route_to_job_service))
         .route("/v1/jobs/parse", any(route_to_job_service))
         .route("/v1/jobs/match", any(route_to_job_service))
+        .route("/v1/jobs/jd-match", any(route_to_job_service))
+        .route(
+            "/v1/jobs/jd-deep-match",
+            any(route_to_job_service),
+        )
         .route("/v1/jobs/search", any(route_to_job_service))
         .route("/v1/jobs/seed-demo", any(route_to_job_service))
         .route("/v1/jobs/recommend", any(route_to_job_service))

@@ -1,6 +1,8 @@
 //! `/v1/jobs/*`（9）与 `/v1/job-posts*`（5）。B 轨 job_posts 不收口。
 //! `GET /v1/job-posts/:id/matches` 是关键词计分，不进 LLM。
 //! `POST /v1/jobs/match` 对库内职位检索；理由可走 X1，对不上 job_id 的项丢弃。
+//! `POST /v1/jobs/jd-match` 粘贴 JD ↔ 指定简历的适配度分析（简历取自 documents 并校验归属，
+//! 未脱敏文本只打本机 Ollama，结果落库 doc_type='jd_match'，扣 JobMatch 日配额）。
 //! `POST /v1/jobs/parse|upload` 的模型调用走 X1。
 
 use axum::{
@@ -27,6 +29,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/upload", axum::routing::post(upload_job))
         .route("/v1/jobs/parse", axum::routing::post(parse_job))
         .route("/v1/jobs/match", axum::routing::post(match_jobs))
+        .route("/v1/jobs/jd-match", axum::routing::post(jd_match))
+        .route(
+            "/v1/jobs/jd-deep-match",
+            axum::routing::post(jd_deep_match),
+        )
         .route("/v1/jobs/search", get(search_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
@@ -174,6 +181,408 @@ async fn match_jobs(
         Ok(payload) => Json(payload).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
     }
+}
+
+/// `POST /v1/jobs/jd-match` 请求体：粘贴的 JD 原文 + 用户选定的简历 id。
+#[derive(Deserialize)]
+struct JdMatchBody {
+    #[serde(default)]
+    jd_text: String,
+    #[serde(default)]
+    resume_id: String,
+}
+
+/// `POST /v1/jobs/jd-match` — 粘贴 JD ↔ 指定简历 的适配度分析（求职侧新匹配机制）。
+///
+/// 与 `/v1/jobs/match`（简历 → 库内职位检索）方向相反：JD 由用户任意粘贴，
+/// 不要求库内存在。简历按 resume_id 从 documents 取并校验 metadata.user_id 归属；
+/// 简历未脱敏 → 模型只打本机 Ollama（call_llm_unredacted，与 library_match 同策略）；
+/// 扣 JobMatch 日配额；结果落库 doc_type='jd_match' 形成可回看的匹配历史。
+async fn jd_match(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<JdMatchBody>,
+) -> Response {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let jd_text = body.jd_text.trim();
+    if jd_text.len() < 20 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "jd 内容不足以计算匹配",
+        );
+    }
+    let resume_id = match body.resume_id.trim().parse::<i64>() {
+        Ok(id) => id,
+        Err(_) => {
+            return fail(StatusCode::BAD_REQUEST, "bad_request", "resume_id required");
+        }
+    };
+    let Some(resume) = documents::Entity::find_by_id(resume_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在");
+    };
+    if resume.doc_type != "resume" {
+        return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在");
+    }
+    let meta = resume
+        .metadata
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({}));
+    if meta.get("user_id").and_then(|v| v.as_str()) != Some(principal.user_id.as_str()) {
+        return fail(StatusCode::FORBIDDEN, "forbidden", "无权访问该简历");
+    }
+    let Some(resume_text) = meta.get("markdown").and_then(|v| v.as_str()) else {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "简历无正文内容",
+        );
+    };
+    if resume_text.trim().len() < 20 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "简历内容不足以计算匹配",
+        );
+    }
+    if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
+        return r;
+    }
+    // X1 打分契约：英文键名（同 build_extract_prompt / catalog_prompt 的教训），
+    // score 0-1 两位小数，reasons/gaps/suggestions 各为字符串数组。
+    let prompt = format!(
+        "你是招聘匹配引擎。评估求职者简历与目标职位 JD 的适配度。\n\
+         严格要求：\n\
+         1. 只输出一个 JSON 对象，不要任何解释文字，不要 markdown 代码块标记\n\
+         2. 必须使用下列英文键名，不得改名，不得翻译成中文\n\
+         3. score 为 0 到 1 的小数，保留两位；reasons 是简历与 JD 的匹配亮点；\
+         gaps 是明显差距；suggestions 是给求职者的具体行动建议，每条一句话\n\n\
+         输出结构：\n\
+         {{\"score\":0.0,\"reasons\":[\"\"],\"gaps\":[\"\"],\"suggestions\":[\"\"]}}\n\n\
+         目标职位 JD：\n{jd}\n\n求职者简历：\n{resume}",
+        jd = jd_text.chars().take(4000).collect::<String>(),
+        resume = resume_text.chars().take(4000).collect::<String>(),
+    );
+    let Some(raw) = common::looma::call_llm_unredacted(&state.settings, &prompt, 0.2).await
+    else {
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "parse_failed",
+            "AI 服务暂不可用（本地模型未就绪或上游失败）",
+        );
+    };
+    let Some(result) = json_block(&raw) else {
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "parse_failed",
+            "AI 返回了内容但未能解析为有效 JSON",
+        );
+    };
+    // 落库：doc_type='jd_match'，metadata 存 JD 原文 + 简历引用 + 结果，可回看。
+    let title: String = jd_text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim().chars().take(60).collect())
+        .unwrap_or_else(|| "JD 匹配记录".into());
+    let rec_meta = json!({
+        "user_id": principal.user_id,
+        "resume_id": resume.id.to_string(),
+        "jd_text": jd_text.chars().take(8000).collect::<String>(),
+        "result": result,
+    });
+    let inserted = documents::ActiveModel {
+        id: sea_orm::ActiveValue::NotSet,
+        title: Set(title),
+        file_path: Set(format!(
+            "jd-match/{}/{}",
+            principal.user_id,
+            uuid::Uuid::new_v4().simple()
+        )),
+        doc_type: Set("jd_match".into()),
+        file_size: Set(Some(jd_text.len() as i32)),
+        metadata: Set(Some(rec_meta.to_string())),
+        status: Set(Some("processed".into())),
+        chunk_count: Set(None),
+        created_at: Set(now_tz()),
+        processed_at: Set(Some(now_tz())),
+    }
+    .insert(&state.db)
+    .await;
+    match inserted {
+        Ok(row) => Json(json!({
+            "match_id": row.id.to_string(),
+            "resume_id": resume.id.to_string(),
+            "result": result,
+        }))
+        .into_response(),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            format!("匹配结果入库失败: {e}"),
+        ),
+    }
+}
+
+/// `POST /v1/jobs/jd-deep-match` 请求体。
+///
+/// `company_name` 来自 App 解析步骤回显、用户确认过的公司名（省一次 LLM 抽取）；
+/// `resident_city`/`resident_district` 来自 App 端常驻定位（逆地理编码），手动兜底时为用户输入。
+#[derive(Deserialize)]
+struct JdDeepMatchBody {
+    #[serde(default)]
+    match_id: String,
+    #[serde(default)]
+    company_name: String,
+    #[serde(default)]
+    resident_city: String,
+    #[serde(default)]
+    resident_district: String,
+}
+
+/// looma host `/v1/credit/check-company` 的 QCC 企业数据（只取深度匹配需要的紧凑子集）。
+fn compact_qcc_payload(qcc: &Value) -> Value {
+    let company = qcc.pointer("/extended/company").cloned().unwrap_or(json!({}));
+    let risk_count = qcc
+        .pointer("/extended/risk/count")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    json!({
+        "source": qcc.get("source").cloned().unwrap_or(json!("unknown")),
+        "company": {
+            "name": company.get("name").cloned().unwrap_or(json!("")),
+            "address": company.get("address").cloned().unwrap_or(json!("")),
+            "registered_capital": company.get("registered_capital").cloned().unwrap_or(json!("")),
+            "established_date": company.get("established_date").cloned().unwrap_or(json!("")),
+            "status": company.get("status").cloned().unwrap_or(json!("")),
+        },
+        "risk_count": risk_count,
+    })
+}
+
+/// 经 looma host `/v1/credit/check-company` 调 QCC（企查查）MCP 数据源。
+///
+/// 用户 token 原样转发（同一 JWT 在 looma 侧解析为同一用户，consent 沿用 credit_query）。
+/// looma 内部自带 LLM 兜底与缓存：QCC 不可用时 `source=llm`，数据变薄但链路不断。
+async fn qcc_check_company(
+    looma_base: &str,
+    auth_header: Option<&str>,
+    company_name: &str,
+) -> Result<Value, Response> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(45))
+        .build()
+        .map_err(|e| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                format!("构建 HTTP 客户端失败: {e}"),
+            )
+        })?;
+    let mut req = client
+        .post(format!("{}/v1/credit/check-company", looma_base.trim_end_matches('/')))
+        .json(&serde_json::json!({ "company_name": company_name }));
+    if let Some(auth) = auth_header {
+        req = req.header("authorization", auth);
+    }
+    let resp = req.send().await.map_err(|e| {
+        fail(
+            StatusCode::BAD_GATEWAY,
+            "credit_service_unavailable",
+            format!("企业征信服务暂不可用: {e}"),
+        )
+    })?;
+    let status = resp.status();
+    let body: Value = resp.json().await.map_err(|e| {
+        fail(
+            StatusCode::BAD_GATEWAY,
+            "credit_service_unavailable",
+            format!("企业征信服务响应异常: {e}"),
+        )
+    })?;
+    if !status.is_success() {
+        // 透传 looma 侧的语义化错误（consent_required / quota 等）
+        let code = body
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("credit_failed");
+        let msg = body
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("企业征信查询失败");
+        let st = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        return Err(fail(st, "credit_service_error", format!("{msg} (code={code})")));
+    }
+    Ok(body)
+}
+
+/// `POST /v1/jobs/jd-deep-match` — 「钱多事少离家近」深度匹配（QCC 二次匹配）。
+///
+/// 链路：PG 取 jd_match 初次匹配记录（归属校验）→ 用户确认过的公司名（缺失时 X1 兜底抽取）
+/// → 经 looma check-company 调 QCC MCP 取企业工商/风险数据
+/// → X1 综合 JD 薪资 + QCC 企业数据 + 用户常驻城市三维打分
+/// （money=钱多 / ease=事少=公司稳定度推断 / distance=离家近，0-1，未知为 -1）
+/// → 结果追加写回 metadata.deep_match。扣 JobMatch 日配额。
+async fn jd_deep_match(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<JdDeepMatchBody>,
+) -> Response {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let Ok(match_id) = body.match_id.trim().parse::<i64>() else {
+        return fail(StatusCode::BAD_REQUEST, "bad_request", "match_id required");
+    };
+    let Some(doc) = documents::Entity::find_by_id(match_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return fail(StatusCode::NOT_FOUND, "not_found", "匹配记录不存在");
+    };
+    if doc.doc_type != "jd_match" {
+        return fail(StatusCode::NOT_FOUND, "not_found", "匹配记录不存在");
+    }
+    let mut meta = doc
+        .metadata
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({}));
+    if !meta.is_object() {
+        meta = json!({});
+    }
+    if meta.get("user_id").and_then(|v| v.as_str()) != Some(principal.user_id.as_str()) {
+        return fail(StatusCode::FORBIDDEN, "forbidden", "无权访问该匹配记录");
+    }
+    let Some(jd_text) = meta
+        .get("jd_text")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+    else {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "unprocessable", "匹配记录缺少 JD 原文");
+    };
+    if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
+        return r;
+    }
+
+    // ── 公司名：App 解析步骤用户确认的优先，缺失时 X1 从 JD 兜底抽取 ──
+    let mut company_name = body.company_name.trim().to_string();
+    if company_name.is_empty() {
+        let prompt = format!(
+            "从下面的职位 JD 中提取招聘公司名称。只输出一个 JSON 对象：{{\"company\":\"\"}}，\
+             找不到则 company 为空字符串，不要任何解释。\n\nJD：\n{}",
+            jd_text.chars().take(2000).collect::<String>()
+        );
+        if let Some(raw) = common::looma::call_llm(&state.settings, &prompt, 0.1).await {
+            company_name = json_block(&raw)
+                .and_then(|v| v.get("company").and_then(|c| c.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+        }
+    }
+
+    // ── QCC 企业数据（公司名识别失败时该步跳过，ease/distance 置 -1 未知）──
+    let mut qcc_compact: Option<Value> = None;
+    if !company_name.is_empty() {
+        let looma_base = std::env::var("LOOMA_HOST_BASE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:5200".into());
+        let auth_header = headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        match qcc_check_company(&looma_base, auth_header.as_deref(), &company_name).await {
+            Ok(qcc) => qcc_compact = Some(compact_qcc_payload(&qcc)),
+            Err(r) => return r, // consent_required 等语义化错误直接透传给用户处理
+        }
+    }
+
+    // ── X1 三维打分：钱多（JD 薪资）/ 事少（QCC 公司稳定度推断）/ 离家近（常驻地 vs QCC 注册地址）──
+    let initial = meta.get("result").cloned().unwrap_or(json!({}));
+    let prompt = format!(
+        "你是求职深度评估引擎。基于目标职位 JD、企业工商数据（企查查 QCC）与求职者初次匹配结果，\
+         按「钱多事少离家近」三个维度评估这份工作对该求职者的综合价值。\n\
+         严格要求：\n\
+         1. 只输出一个 JSON 对象，不要任何解释文字，不要 markdown 代码块标记\n\
+         2. 必须使用英文键名：money（钱多，JD 薪资竞争力与公司实力）、ease（事少，基于公司规模/成立年限/\
+         风险数的稳定度与强度推断，QCC 无加班数据时须在 analysis 里注明这是推断）、\
+         distance（离家近，求职者常驻城市/区 vs 公司注册地址）、overall（综合，0-1）\n\
+         3. 四个分数均为 0 到 1 的小数保留两位；对应维度信息缺失时该分数为 -1（未知）\n\
+         4. analysis 为 2-3 句中文综合结论；suggestions 为 0-3 条中文行动建议，每条一句话\n\n\
+         输出结构：\n\
+         {{\"money\":0.0,\"ease\":0.0,\"distance\":0.0,\"overall\":0.0,\"analysis\":\"\",\"suggestions\":[\"\"]}}\n\n\
+         目标职位 JD：\n{jd}\n\n\
+         企业工商数据（QCC，可能缺失）：\n{qcc}\n\n\
+         求职者常驻城市：{city}\n常驻区域：{district}\n\n\
+         初次简历匹配结果（score 0-1）：\n{initial}",
+        jd = jd_text.chars().take(3000).collect::<String>(),
+        qcc = qcc_compact
+            .as_ref()
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "（无企业数据）".into()),
+        city = if body.resident_city.trim().is_empty() {
+            "（未知）".to_string()
+        } else {
+            body.resident_city.trim().to_string()
+        },
+        district = if body.resident_district.trim().is_empty() {
+            "（未知）".to_string()
+        } else {
+            body.resident_district.trim().to_string()
+        },
+        initial = initial.to_string(),
+    );
+    let Some(raw) = common::looma::call_llm(&state.settings, &prompt, 0.2).await else {
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "parse_failed",
+            "AI 服务暂不可用（本地模型未就绪或上游失败）",
+        );
+    };
+    let Some(deep) = json_block(&raw) else {
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "parse_failed",
+            "AI 返回了内容但未能解析为有效 JSON",
+        );
+    };
+
+    // ── 追加写回 metadata.deep_match（可回看），并更新行 ──
+    let deep_record = json!({
+        "company_name": company_name,
+        "resident_city": body.resident_city.trim(),
+        "resident_district": body.resident_district.trim(),
+        "qcc": qcc_compact.clone().unwrap_or(json!(null)),
+        "result": deep.clone(),
+    });
+    meta["deep_match"] = deep_record.clone();
+    let mut active: documents::ActiveModel = doc.into();
+    active.metadata = Set(Some(meta.to_string()));
+    if let Err(e) = active.update(&state.db).await {
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            format!("深度匹配结果写回失败: {e}"),
+        );
+    }
+
+    Json(json!({
+        "match_id": match_id.to_string(),
+        "company_name": company_name,
+        "deep_match": deep_record,
+    }))
+    .into_response()
 }
 
 async fn library_match_payload(state: &AppState, resume_text: &str) -> Result<Value, String> {
@@ -560,13 +969,46 @@ async fn llm_extract(state: &AppState, _principal: &Principal, text: &str) -> Re
         );
     };
     match json_block(&raw) {
-        Some(v) => Json(json!({ "parsed": v })).into_response(),
+        Some(mut v) => {
+            flatten_requirements(&mut v);
+            Json(json!({ "parsed": v })).into_response()
+        }
         None => fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "parse_failed",
             "AI 返回了内容但未能解析为有效 JSON",
         ),
     }
+}
+
+/// X1 对裸 JD 的 requirements 输出是异构的（`["5年经验", {"skill":"ArkTS"}]` 混排）。
+/// 归一为纯字符串数组，前端（ArkTS 严格模式）才能安全按 string[] 渲染。
+fn flatten_requirements(v: &mut Value) {
+    let Some(reqs) = v.get_mut("requirements").and_then(|r| r.as_array_mut()) else {
+        return;
+    };
+    let flat: Vec<Value> = reqs
+        .drain(..)
+        .map(|item| match item {
+            Value::String(s) => json!(s),
+            Value::Object(m) => {
+                let parts: Vec<String> = m
+                    .values()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect();
+                json!(parts.join("："))
+            }
+            Value::Array(a) => {
+                let parts: Vec<String> = a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect();
+                json!(parts.join("；"))
+            }
+            other => other,
+        })
+        .collect();
+    *reqs = flat;
 }
 
 fn json_block(raw: &str) -> Option<Value> {
