@@ -110,7 +110,7 @@ fn app() -> Router {
         .route("/health", axum::routing::get(health_check))
         // GFCC ask 单入口：网关鉴权后转发到 Tatha 主仓（Python 中央大脑）
         .route("/v1/ask", post(tatha::ask))
-        // MBTI 短路径：不鉴权，原样转到 Tatha POST /v1/mbti（分析器 + 职业表）
+        // MBTI 短路径：不鉴权，转发到 Tatha POST /v1/mbti/analyze（客户端鉴权透传，匿名注入服务 token 兜底）
         .route("/v1/mbti", post(tatha::mbti))
         // 量子认证兼容端点：Tatha 的 QUANTUM_AUTH_URL 指向此处
         .route("/v1/auth/verify", get(tatha::verify))
@@ -282,7 +282,7 @@ async fn main() -> anyhow::Result<()> {
     info!("🔍 Routes (looma /v1/* contract, 35 endpoints + gateway-owned):");
     info!("   - /health                    -> Health check");
     info!("   - /v1/ask                    -> tatha (Python brain, gated)");
-    info!("   - /v1/mbti                   -> tatha (analyzer + career table, open)");
+    info!("   - /v1/mbti                   -> tatha /v1/mbti/analyze (analyzer + career table, open w/ service-token fallback)");
     info!("   - /v1/auth/verify            -> token introspection for tatha");
     info!("   - /v1/auth/register|login|me -> local dev auth (ZERVI_DEV_AUTH=1)");
     info!("   - /v1/game/profile|profile-sync|mission-complete -> game_profiles/mission_completions when ZERVI_DEV_AUTH=1, else :5200");
@@ -592,11 +592,13 @@ mod tests {
             }),
         )
             .route(
-                "/v1/mbti",
+                "/v1/mbti/analyze",
                 any(|req: Request| async move {
                     Json(json!({
                         "path": req.uri().path(),
                         "has_auth": req.headers().get(header::AUTHORIZATION).is_some(),
+                        "auth": req.headers().get(header::AUTHORIZATION)
+                            .and_then(|v| v.to_str().ok()),
                     }))
                 }),
             )
@@ -744,13 +746,15 @@ mod tests {
         assert_eq!(r.status().as_u16(), 401);
     }
 
-    /// `/v1/mbti` 不要求 token，并原样转到 Tatha 的同名路径。
+    /// `/v1/mbti` 不要求 token，转发到 Tatha `POST /v1/mbti/analyze`；
+    /// 匿名调用注入 `TATHA_SERVICE_TOKEN` 兜底（本地 dev 栈 Tatha 鉴权）。
     #[tokio::test]
-    async fn mbti_proxies_without_auth() {
+    async fn mbti_anonymous_injects_service_token() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::remove_var("GATEWAY_JWKS_URL");
         let upstream = spawn(echo_router()).await;
         std::env::set_var("TATHA_BASE_URL", &upstream);
+        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-mbti");
 
         let gw = spawn(app()).await;
         let body: Value = reqwest::Client::new()
@@ -764,7 +768,58 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti"));
+        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti/analyze"));
+        assert_eq!(body.get("auth").and_then(|v| v.as_str()), Some("Bearer svc-mbti"));
+    }
+
+    /// 客户端自带 Authorization → 原样透传（生产按真实身份计量），不被服务 token 覆盖。
+    #[tokio::test]
+    async fn mbti_passthrough_client_authorization() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("GATEWAY_JWKS_URL");
+        let upstream = spawn(echo_router()).await;
+        std::env::set_var("TATHA_BASE_URL", &upstream);
+        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-mbti");
+
+        let gw = spawn(app()).await;
+        let body: Value = reqwest::Client::new()
+            .post(format!("{}/v1/mbti", gw))
+            .body(r#"{"text":"我习惯独立思考"}"#)
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer user-token-1")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti/analyze"));
+        assert_eq!(body.get("auth").and_then(|v| v.as_str()), Some("Bearer user-token-1"));
+    }
+
+    /// `TATHA_SERVICE_TOKEN` 未配置且匿名 → 不注入 Authorization，仍转发（生产由 Tatha 拒绝）。
+    #[tokio::test]
+    async fn mbti_anonymous_without_service_token_forwards_bare() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("GATEWAY_JWKS_URL");
+        let upstream = spawn(echo_router()).await;
+        std::env::set_var("TATHA_BASE_URL", &upstream);
+        std::env::remove_var("TATHA_SERVICE_TOKEN");
+
+        let gw = spawn(app()).await;
+        let body: Value = reqwest::Client::new()
+            .post(format!("{}/v1/mbti", gw))
+            .body(r#"{"text":"我习惯独立思考，注重逻辑"}"#)
+            .header("content-type", "application/json")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti/analyze"));
         assert_eq!(body.get("has_auth").and_then(|v| v.as_bool()), Some(false));
     }
 
