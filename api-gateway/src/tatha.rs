@@ -535,11 +535,20 @@ pub async fn ask(State(state): State<AppState>, mut req: Request) -> Response {
     proxy_request(&state.http_client, &target, req).await
 }
 
-/// `POST /v1/mbti` —— 不鉴权，原样转到 Tatha 的分析器端点。
+/// `POST /v1/mbti` —— 不鉴权，转发到 Tatha 的 `POST /v1/mbti/analyze`。
 ///
-/// 与 `/v1/ask` 不同：这里不校验 token、不注入身份头、不替换 Authorization。
-/// 下游只跑关键词分析器和职业表，没有配额，也没有中央大脑。
-pub async fn mbti(State(state): State<AppState>, req: Request) -> Response {
+/// 路径对齐说明：Tatha main 自 2026-10-15（PR #7）起只有带鉴权的
+/// `/v1/mbti/analyze`（三态契约 + 独立配额 resource=mbti），全历史没有开放的
+/// `/v1/mbti` —— 旧实现转发 `{base}/v1/mbti` 必然 404（2026-11-22 本机全量
+/// E2E 实锤的跨仓契约漂移）。这里改转发 analyze 端点：
+///
+/// - 客户端**自带** Authorization → 原样透传（生产 = QUANTUM_AUTH_URL 可远程校验
+///   的用户 token，Tatha 按 real identity 计量配额）；
+/// - 匿名调用 → 注入 `TATHA_SERVICE_TOKEN` 兜底（本机栈 Tatha 未配
+///   QUANTUM_AUTH_URL，任意非空 token 走开发 stub = free 档），保持本端点
+///   「不强制登录」的开放契约；生产 Tatha fail-closed 时匿名调用会被
+///   远程校验拒绝，不构成放水。
+pub async fn mbti(State(state): State<AppState>, mut req: Request) -> Response {
     let base = match env_nonempty(ENV_TATHA_BASE_URL) {
         Some(b) => b.trim_end_matches('/').to_string(),
         None => {
@@ -554,8 +563,29 @@ pub async fn mbti(State(state): State<AppState>, req: Request) -> Response {
                 .into_response();
         }
     };
-    let target = format!("{}/v1/mbti", base);
-    info!("🔄 /v1/mbti → {} (no auth)", target);
+    let target = format!("{}/v1/mbti/analyze", base);
+    if !req.headers().contains_key(header::AUTHORIZATION) {
+        match env_nonempty(ENV_SERVICE_TOKEN) {
+            Some(t) => match HeaderValue::from_str(&format!("Bearer {}", t)) {
+                Ok(v) => {
+                    req.headers_mut().insert(header::AUTHORIZATION, v);
+                }
+                Err(_) => error!(
+                    "🚫 /v1/mbti: {} contains invalid header bytes",
+                    ENV_SERVICE_TOKEN
+                ),
+            },
+            None => warn!(
+                "⚠️  {} not set; forwarding anonymous /v1/mbti without downstream credential",
+                ENV_SERVICE_TOKEN
+            ),
+        }
+    }
+    info!(
+        "🔄 /v1/mbti → {} (analyze, has_auth={})",
+        target,
+        req.headers().contains_key(header::AUTHORIZATION)
+    );
     proxy_request(&state.http_client, &target, req).await
 }
 
