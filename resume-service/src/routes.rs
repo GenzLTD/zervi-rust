@@ -1,6 +1,7 @@
 //! `/v1/resume/*` 十五个端点。身份、同意、配额、错误体对齐 looma。
 //! 二进制简历转换（MarkItDown）不在本服务；PDF/DOCX 返回 `convert_failed`。
-//! LLM 走 X1，过滤后无可用 provider 则 `parse_failed` / 分析字段为 null。
+//! 简历正文未脱敏，LLM 只走本机 Ollama（`call_llm_unredacted`）。
+//! `/upload` 先入库再返回；提取在后台写回，不挡住终端上传。
 //!
 //! 契约：looma-zervi backend/contracts/resume.v1.json v0.1.0。
 //! templates 为全局只读目录（auth: optional，无 consent，非用户资源）——
@@ -195,30 +196,55 @@ async fn upload_resume(
     if let Err(r) = consume_daily(&state, &principal, Resource::ResumeParse).await {
         return r;
     }
-    let extracted = match analyze(&state, "resume", &markdown).await {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
-    match insert_resume(
+    // 先落库再返回。提取要等本机模型，冷启动能到几十秒；终端上传任务等不到最终
+    // HTTP 状态就会报 Request failed，连接还被网关的无超时读体挂住。
+    let (id, _) = match insert_resume(
         &state,
         &principal,
         &filename,
         &markdown,
-        extracted.clone(),
-        if extracted.is_some() { "processed" } else { "uploaded" },
+        None,
+        "uploaded",
         None,
     )
     .await
     {
-        Ok((id, _)) => Json(json!({
-            "filename": filename,
-            "resume_id": id,
-            "status": if extracted.is_some() { "complete" } else { "partial" },
-            "extracted": extracted,
-        }))
-        .into_response(),
-        Err(r) => r,
-    }
+        Ok(saved) => saved,
+        Err(r) => return r,
+    };
+    let resume_id: i64 = match id.parse() {
+        Ok(n) => n,
+        Err(_) => {
+            return Json(json!({
+                "filename": filename,
+                "resume_id": id,
+                "status": "uploaded",
+                "extracted": null,
+            }))
+            .into_response();
+        }
+    };
+    let state_bg = state.clone();
+    let markdown_bg = markdown.clone();
+    tokio::spawn(async move {
+        match analyze(&state_bg, "resume", &markdown_bg).await {
+            Ok(extracted) => {
+                if let Err(err) = attach_extracted(&state_bg, resume_id, &extracted).await {
+                    tracing::warn!("简历提取结果未写回 id={resume_id}: {err}");
+                }
+            }
+            Err(_) => {
+                tracing::warn!("简历提取未完成，正文已入库 id={resume_id}");
+            }
+        }
+    });
+    Json(json!({
+        "filename": filename,
+        "resume_id": id,
+        "status": "uploaded",
+        "extracted": null,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -1343,6 +1369,28 @@ async fn insert_resume(
     Ok((inserted.id.to_string(), final_path))
 }
 
+/// 后台提取完成后把结构化结果写回已入库的简历。失败只记日志，不回滚正文。
+async fn attach_extracted(state: &AppState, resume_id: i64, extracted: &Value) -> Result<(), String> {
+    let Some(row) = documents::Entity::find_by_id(resume_id)
+        .one(&state.db)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Err("简历不存在".into());
+    };
+    let mut meta = parse_meta(row.metadata.as_deref());
+    meta["extracted"] = extracted.clone();
+    let mut active: documents::ActiveModel = row.into();
+    active.metadata = Set(Some(meta.to_string()));
+    active.status = Set(Some("processed".into()));
+    active.processed_at = Set(Some(now_tz()));
+    active
+        .update(&state.db)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// 简历解析的字段契约。
 ///
 /// 之前的提示词只说「提取为 JSON 对象」，等于没有契约，于是模型各自发挥：
@@ -1373,7 +1421,7 @@ fn build_extract_prompt(doc_type: &str, text: &str) -> String {
 async fn analyze(state: &AppState, doc_type: &str, text: &str) -> Result<Value, Response> {
     let clipped: String = text.chars().take(4000).collect();
     let prompt = build_extract_prompt(doc_type, &clipped);
-    let Some(raw) = common::looma::call_llm(&state.settings, &prompt, 0.1).await else {
+    let Some(raw) = common::looma::call_llm_unredacted(&state.settings, &prompt, 0.1).await else {
         return Err(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "parse_failed",

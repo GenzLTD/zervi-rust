@@ -8,7 +8,7 @@ use axum::{
 };
 use consul_client::ServiceDiscovery;
 use reqwest::Client;
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{error, info, warn};
 
@@ -73,6 +73,9 @@ fn app() -> Router {
     // ⇒ 显式 `no_proxy()`，服务间调用一律直连。
     let http_client = Client::builder()
         .no_proxy()
+        // jd-match 等本机模型调用可以到数分钟；没有超时时，上游一挂网关连接就不释放。
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(360))
         .build()
         .expect("failed to build reqwest client");
 
@@ -166,6 +169,7 @@ fn app() -> Router {
         .route("/v1/jobs/parse", any(route_to_job_service))
         .route("/v1/jobs/match", any(route_to_job_service))
         .route("/v1/jobs/jd-match", any(route_to_job_service))
+        .route("/v1/jobs/jd-match/:match_id", any(route_to_job_service))
         .route(
             "/v1/jobs/jd-deep-match",
             any(route_to_job_service),
@@ -539,18 +543,58 @@ async fn route_to_service_short(
     proxy_request(&state.http_client, &target_url, req).await
 }
 
+/// 这些头由本进程重新生成。原样转发 `expect` / `transfer-encoding` / `content-length`
+/// 会让下游按已经解码完的正文再等 100-continue 或下一个 chunk，小文件也会一直挂着。
+fn forwarded_request_header(name: &str) -> bool {
+    !matches!(
+        name,
+        "host"
+            | "connection"
+            | "keep-alive"
+            | "proxy-connection"
+            | "transfer-encoding"
+            | "te"
+            | "trailer"
+            | "upgrade"
+            | "expect"
+            | "content-length"
+    )
+}
+
+fn gateway_error(status: StatusCode, error: &str, message: &str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        format!(r#"{{"error":"{error}","message":"{message}"}}"#),
+    )
+        .into_response()
+}
+
 // HTTP 代理实现
 async fn proxy_request(client: &Client, target_url: &str, req: Request) -> Response {
     let method = req.method().clone();
     let headers = req.headers().clone();
     let body = req.into_body();
 
-    // 读取请求体
-    let body_bytes = match axum::body::to_bytes(body, usize::MAX).await {
-        Ok(bytes) => bytes,
-        Err(e) => {
+    // 读取请求体。客户端停在请求头后不再传正文时，不能无期限占用这条连接。
+    let body_bytes = match tokio::time::timeout(
+        Duration::from_secs(30),
+        axum::body::to_bytes(body, 32 * 1024 * 1024),
+    )
+    .await
+    {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(e)) => {
             error!("Failed to read request body: {}", e);
-            return (StatusCode::BAD_REQUEST, "Failed to read request body").into_response();
+            return gateway_error(StatusCode::BAD_REQUEST, "bad_request", "读取上传内容失败");
+        }
+        Err(_) => {
+            error!("Timed out reading request body for {}", target_url);
+            return gateway_error(
+                StatusCode::REQUEST_TIMEOUT,
+                "upload_timeout",
+                "上传内容未在时限内传完",
+            );
         }
     };
 
@@ -565,7 +609,11 @@ async fn proxy_request(client: &Client, target_url: &str, req: Request) -> Respo
         "OPTIONS" => reqwest::Method::OPTIONS,
         _ => {
             error!("Unsupported method: {}", method);
-            return (StatusCode::METHOD_NOT_ALLOWED, "Method not allowed").into_response();
+            return gateway_error(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+                "不支持的请求方法",
+            );
         }
     };
 
@@ -577,7 +625,7 @@ async fn proxy_request(client: &Client, target_url: &str, req: Request) -> Respo
     // 由服务层按 looma `require_auth`/`optional_auth` 语义收口到 users.id。
     for (name, value) in headers.iter() {
         let name_str = name.as_str();
-        if name_str != "host" && name_str != "connection" {
+        if forwarded_request_header(name_str) {
             if let Ok(value_str) = value.to_str() {
                 req_builder = req_builder.header(name_str, value_str);
             }
@@ -592,11 +640,11 @@ async fn proxy_request(client: &Client, target_url: &str, req: Request) -> Respo
         Ok(resp) => resp,
         Err(e) => {
             error!("Proxy request failed: {}", e);
-            return (
+            return gateway_error(
                 StatusCode::BAD_GATEWAY,
-                format!("Service unavailable: {}", e),
-            )
-                .into_response();
+                "bad_gateway",
+                "简历服务暂时没有响应",
+            );
         }
     };
 
@@ -610,11 +658,11 @@ async fn proxy_request(client: &Client, target_url: &str, req: Request) -> Respo
         Ok(bytes) => bytes,
         Err(e) => {
             error!("Failed to read response body: {}", e);
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Failed to read response body",
-            )
-                .into_response();
+            return gateway_error(
+                StatusCode::BAD_GATEWAY,
+                "bad_gateway",
+                "简历服务的响应没有读完",
+            );
         }
     };
 

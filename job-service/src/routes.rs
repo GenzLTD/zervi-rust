@@ -2,8 +2,8 @@
 //! `GET /v1/job-posts/:id/matches` 是关键词计分，不进 LLM。
 //! `POST /v1/jobs/match` 对库内职位检索；理由可走 X1，对不上 job_id 的项丢弃。
 //! `POST /v1/jobs/jd-match` 粘贴 JD ↔ 指定简历的适配度分析（简历取自 documents 并校验归属，
-//! 未脱敏文本只打本机 Ollama，结果落库 doc_type='jd_match'，扣 JobMatch 日配额）。
-//! `POST /v1/jobs/parse|upload` 的模型调用走 X1。
+//! 先按原文重合度立即返回，未脱敏文本再由本机 Ollama 后台补全，结果落库 doc_type='jd_match'）。
+//! `POST /v1/jobs/parse` 用原文摘出职位要点，不等模型。
 
 use axum::{
     extract::{Path, Query, State},
@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/parse", axum::routing::post(parse_job))
         .route("/v1/jobs/match", axum::routing::post(match_jobs))
         .route("/v1/jobs/jd-match", axum::routing::post(jd_match))
+        .route("/v1/jobs/jd-match/:match_id", get(jd_match_get))
         .route(
             "/v1/jobs/jd-deep-match",
             axum::routing::post(jd_deep_match),
@@ -137,7 +138,8 @@ async fn parse_job(
     if body.text.trim().is_empty() {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "job text required");
     }
-    llm_extract(&state, &principal, &body.text).await
+    let _ = principal;
+    Json(json!({ "parsed": sketch_job(&body.text) })).into_response()
 }
 
 async fn upload_job(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -257,47 +259,20 @@ async fn jd_match(
     if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
         return r;
     }
-    // X1 打分契约：英文键名（同 build_extract_prompt / catalog_prompt 的教训），
-    // score 0-1 两位小数，reasons/gaps/suggestions 各为字符串数组。
-    let prompt = format!(
-        "你是招聘匹配引擎。评估求职者简历与目标职位 JD 的适配度。\n\
-         严格要求：\n\
-         1. 只输出一个 JSON 对象，不要任何解释文字，不要 markdown 代码块标记\n\
-         2. 必须使用下列英文键名，不得改名，不得翻译成中文\n\
-         3. score 为 0 到 1 的小数，保留两位；reasons 是简历与 JD 的匹配亮点；\
-         gaps 是明显差距；suggestions 是给求职者的具体行动建议，每条一句话\n\n\
-         输出结构：\n\
-         {{\"score\":0.0,\"reasons\":[\"\"],\"gaps\":[\"\"],\"suggestions\":[\"\"]}}\n\n\
-         目标职位 JD：\n{jd}\n\n求职者简历：\n{resume}",
-        jd = jd_text.chars().take(4000).collect::<String>(),
-        resume = resume_text.chars().take(4000).collect::<String>(),
-    );
-    let Some(raw) = common::looma::call_llm_unredacted(&state.settings, &prompt, 0.2).await
-    else {
-        return fail(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "parse_failed",
-            "AI 服务暂不可用（本地模型未就绪或上游失败）",
-        );
-    };
-    let Some(result) = json_block(&raw) else {
-        return fail(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "parse_failed",
-            "AI 返回了内容但未能解析为有效 JSON",
-        );
-    };
-    // 落库：doc_type='jd_match'，metadata 存 JD 原文 + 简历引用 + 结果，可回看。
+    // 先按原文重合度返回，页面不用等 7B。完整评语由本机 Ollama 写回同一行。
+    let result = provisional_match(jd_text, resume_text);
     let title: String = jd_text
         .lines()
         .find(|l| !l.trim().is_empty())
         .map(|l| l.trim().chars().take(60).collect())
         .unwrap_or_else(|| "JD 匹配记录".into());
+    let stored_jd: String = jd_text.chars().take(8000).collect();
     let rec_meta = json!({
         "user_id": principal.user_id,
         "resume_id": resume.id.to_string(),
-        "jd_text": jd_text.chars().take(8000).collect::<String>(),
+        "jd_text": stored_jd.clone(),
         "result": result,
+        "provisional": true,
     });
     let inserted = documents::ActiveModel {
         id: sea_orm::ActiveValue::NotSet,
@@ -310,20 +285,30 @@ async fn jd_match(
         doc_type: Set("jd_match".into()),
         file_size: Set(Some(jd_text.len() as i32)),
         metadata: Set(Some(rec_meta.to_string())),
-        status: Set(Some("processed".into())),
+        status: Set(Some("pending".into())),
         chunk_count: Set(None),
         created_at: Set(now_tz()),
-        processed_at: Set(Some(now_tz())),
+        processed_at: Set(None),
     }
     .insert(&state.db)
     .await;
     match inserted {
-        Ok(row) => Json(json!({
-            "match_id": row.id.to_string(),
-            "resume_id": resume.id.to_string(),
-            "result": result,
-        }))
-        .into_response(),
+        Ok(row) => {
+            let state_bg = state.clone();
+            let match_id = row.id;
+            let jd_bg = stored_jd.clone();
+            let resume_bg = resume_text.to_string();
+            tokio::spawn(async move {
+                refine_jd_match(&state_bg, match_id, &jd_bg, &resume_bg).await;
+            });
+            Json(json!({
+                "match_id": row.id.to_string(),
+                "resume_id": resume.id.to_string(),
+                "status": "pending",
+                "result": result,
+            }))
+            .into_response()
+        }
         Err(e) => fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
@@ -954,61 +939,207 @@ async fn job_exists_doc(state: &AppState, job_id: &str) -> Result<bool, String> 
     }))
 }
 
-async fn llm_extract(state: &AppState, _principal: &Principal, text: &str) -> Response {
-    let Some(raw) = common::looma::call_llm(
-        &state.settings,
-        &format!("提取职位 JSON。文本：\n{}", text.chars().take(4000).collect::<String>()),
-        0.1,
-    )
-    .await
-    else {
-        return fail(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "parse_failed",
-            "AI 服务暂不可用（区域过滤后无可用模型，或上游失败）",
-        );
+async fn jd_match_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(match_id): Path<i64>,
+) -> Response {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
     };
-    match json_block(&raw) {
-        Some(mut v) => {
-            flatten_requirements(&mut v);
-            Json(json!({ "parsed": v })).into_response()
-        }
-        None => fail(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "parse_failed",
-            "AI 返回了内容但未能解析为有效 JSON",
-        ),
+    let Some(doc) = documents::Entity::find_by_id(match_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return fail(StatusCode::NOT_FOUND, "not_found", "匹配记录不存在");
+    };
+    if doc.doc_type != "jd_match" {
+        return fail(StatusCode::NOT_FOUND, "not_found", "匹配记录不存在");
+    }
+    let meta = doc
+        .metadata
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({}));
+    if meta.get("user_id").and_then(|v| v.as_str()) != Some(principal.user_id.as_str()) {
+        return fail(StatusCode::FORBIDDEN, "forbidden", "无权访问该匹配记录");
+    }
+    let status = if meta.get("provisional").and_then(|v| v.as_bool()) == Some(true) {
+        "pending"
+    } else if doc.status.as_deref() == Some("partial") {
+        "partial"
+    } else {
+        "processed"
+    };
+    Json(json!({
+        "match_id": doc.id.to_string(),
+        "resume_id": meta.get("resume_id").cloned().unwrap_or(json!("")),
+        "status": status,
+        "result": meta.get("result").cloned().unwrap_or(json!(null)),
+    }))
+    .into_response()
+}
+
+async fn refine_jd_match(state: &AppState, match_id: i64, jd: &str, resume: &str) {
+    let prompt = format!(
+        "你是招聘匹配引擎。评估求职者简历与目标职位 JD 的适配度。\n\
+         严格要求：\n\
+         1. 只输出一个 JSON 对象，不要任何解释文字，不要 markdown 代码块标记\n\
+         2. 必须使用下列英文键名，不得改名，不得翻译成中文\n\
+         3. score 为 0 到 1 的小数，保留两位；reasons 是简历与 JD 的匹配亮点；\
+         gaps 是明显差距；suggestions 是给求职者的具体行动建议，每条一句话\n\n\
+         输出结构：\n\
+         {{\"score\":0.0,\"reasons\":[\"\"],\"gaps\":[\"\"],\"suggestions\":[\"\"]}}\n\n\
+         目标职位 JD：\n{jd}\n\n求职者简历：\n{resume}",
+        jd = jd.chars().take(4000).collect::<String>(),
+        resume = resume.chars().take(4000).collect::<String>(),
+    );
+    let refined = common::looma::call_llm_unredacted(&state.settings, &prompt, 0.2)
+        .await
+        .and_then(|raw| json_block(&raw));
+    let Some(row) = documents::Entity::find_by_id(match_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return;
+    };
+    let mut meta = row
+        .metadata
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({}));
+    if !meta.is_object() {
+        meta = json!({});
+    }
+    let status = if refined.is_some() {
+        "processed"
+    } else {
+        "partial"
+    };
+    if let Some(result) = refined {
+        meta["result"] = result;
+        meta["provisional"] = json!(false);
+    }
+    let mut active: documents::ActiveModel = row.into();
+    active.metadata = Set(Some(meta.to_string()));
+    active.status = Set(Some(status.into()));
+    if status == "processed" {
+        active.processed_at = Set(Some(now_tz()));
+    }
+    if let Err(err) = active.update(&state.db).await {
+        tracing::warn!("jd-match 写回失败 id={match_id}: {err}");
     }
 }
 
-/// X1 对裸 JD 的 requirements 输出是异构的（`["5年经验", {"skill":"ArkTS"}]` 混排）。
-/// 归一为纯字符串数组，前端（ArkTS 严格模式）才能安全按 string[] 渲染。
-fn flatten_requirements(v: &mut Value) {
-    let Some(reqs) = v.get_mut("requirements").and_then(|r| r.as_array_mut()) else {
-        return;
-    };
-    let flat: Vec<Value> = reqs
-        .drain(..)
-        .map(|item| match item {
-            Value::String(s) => json!(s),
-            Value::Object(m) => {
-                let parts: Vec<String> = m
-                    .values()
-                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                    .collect();
-                json!(parts.join("："))
+/// 不调用模型。用简历和 JD 的共有词估计重合度，让页面先有一个数。
+fn provisional_match(jd: &str, resume: &str) -> Value {
+    let jd_terms = text_terms(jd);
+    let resume_terms = text_terms(resume);
+    if jd_terms.is_empty() {
+        return json!({
+            "score": 0.0,
+            "reasons": [],
+            "gaps": [],
+            "suggestions": []
+        });
+    }
+    let mut hit = 0usize;
+    let mut reasons: Vec<String> = Vec::new();
+    for term in &jd_terms {
+        if resume_terms.contains(term) {
+            hit += 1;
+            if reasons.len() < 3 {
+                reasons.push(term.clone());
             }
-            Value::Array(a) => {
-                let parts: Vec<String> = a
-                    .iter()
-                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                    .collect();
-                json!(parts.join("；"))
+        }
+    }
+    let score = ((hit as f64) / (jd_terms.len() as f64) * 100.0).round() / 100.0;
+    json!({
+        "score": score.min(1.0),
+        "reasons": reasons,
+        "gaps": [],
+        "suggestions": []
+    })
+}
+
+fn text_terms(text: &str) -> std::collections::HashSet<String> {
+    let mut terms = std::collections::HashSet::new();
+    let mut ascii = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    for ch in &chars {
+        if ch.is_ascii_alphanumeric() {
+            ascii.push(ch.to_ascii_lowercase());
+            continue;
+        }
+        if ascii.chars().count() >= 3 {
+            terms.insert(std::mem::take(&mut ascii));
+        } else {
+            ascii.clear();
+        }
+    }
+    if ascii.chars().count() >= 3 {
+        terms.insert(ascii);
+    }
+    let mut han: Vec<char> = Vec::new();
+    for ch in chars {
+        if ('\u{4e00}'..='\u{9fff}').contains(&ch) {
+            han.push(ch);
+            if han.len() == 2 {
+                terms.insert(han.iter().collect());
+                han.remove(0);
             }
-            other => other,
-        })
+        } else {
+            han.clear();
+        }
+    }
+    terms
+}
+
+/// 从 JD 原文摘出确认卡要用的字段，避免解析按钮等待模型。
+fn sketch_job(text: &str) -> Value {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
         .collect();
-    *reqs = flat;
+    let take = |line: &str| line.chars().take(40).collect::<String>();
+    let position = lines.first().map(|line| take(line)).unwrap_or_default();
+    let company = lines
+        .iter()
+        .find(|line| line.contains("公司") || line.contains("集团"))
+        .map(|line| take(line))
+        .unwrap_or_default();
+    let location = lines
+        .iter()
+        .find(|line| line.contains('市') || line.contains("远程") || line.contains("地点"))
+        .map(|line| take(line))
+        .unwrap_or_default();
+    let salary_range = lines
+        .iter()
+        .find(|line| {
+            line.contains('薪') || line.contains('万') || line.to_ascii_lowercase().contains('k')
+        })
+        .map(|line| take(line))
+        .unwrap_or_default();
+    let requirements: Vec<String> = lines
+        .iter()
+        .skip(1)
+        .filter(|line| line.chars().count() >= 6)
+        .take(5)
+        .map(|line| line.chars().take(80).collect())
+        .collect();
+    json!({
+        "position": position,
+        "company": company,
+        "location": location,
+        "salary_range": salary_range,
+        "requirements": requirements
+    })
 }
 
 fn json_block(raw: &str) -> Option<Value> {
