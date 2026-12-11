@@ -116,7 +116,8 @@ async fn job_detail(
     };
     jobs.into_iter()
         .find(|j| j.get("id").and_then(|v| v.as_str()) == Some(job_id.as_str()))
-        .map(|j| Json(j).into_response())
+        // 对齐 looma 契约：客户端（JobDetailPage）按 { "job": {... }} 取值
+        .map(|j| Json(json!({ "job": j })).into_response())
         .unwrap_or_else(|| fail(StatusCode::NOT_FOUND, "not_found", "职位不存在"))
 }
 
@@ -915,6 +916,20 @@ async fn load_jobs(state: &AppState) -> Result<Vec<Value>, String> {
             }
             if job.get("title").is_none() {
                 job["title"] = json!(r.title);
+            }
+            // requirements 归一化为字符串数组（客户端 ForEach/forEach 契约）：
+            // nanyue 种子数据是"学历 经验 地址"空格分隔字符串，按空白切分；
+            // 缺失/null 归为空数组，数组原样保留。
+            match job.get("requirements").cloned() {
+                Some(Value::Array(_)) => {}
+                Some(Value::String(s)) => {
+                    let items: Vec<Value> =
+                        s.split_whitespace().map(|seg| json!(seg)).collect();
+                    job["requirements"] = Value::Array(items);
+                }
+                _ => {
+                    job["requirements"] = json!([]);
+                }
             }
             Some(job)
         })
