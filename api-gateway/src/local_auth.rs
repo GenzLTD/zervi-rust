@@ -69,10 +69,32 @@ pub struct UserInfo {
     pub role: String,
 }
 
+/// 对齐 looma 生产契约（客户端 `LoomaAuthRaw` 期望的字段）：
+/// `access_token` / `token_type` / `expires_in` / `refresh_token` / `user`。
+/// `token` 为兼容字段（历史 curl 脚本取 `.token`），值与 `access_token` 相同。
 #[derive(Debug, Serialize)]
 struct AuthResponse {
     token: String,
+    access_token: String,
+    token_type: &'static str,
+    expires_in: i64,
+    refresh_token: String,
     user: UserInfo,
+}
+
+impl AuthResponse {
+    /// 本地无独立 refresh 端点：`refresh_token` 直接复用同一 JWT（TTL 30 天）。
+    fn mint(user: &UserInfo) -> Result<Self, Response> {
+        let access_token = mint_token(user)?;
+        Ok(Self {
+            expires_in: TOKEN_TTL_SECS,
+            refresh_token: access_token.clone(),
+            token: access_token.clone(),
+            access_token,
+            token_type: "Bearer",
+            user: user.clone(),
+        })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -401,8 +423,8 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
         role: "user".into(),
     };
     info!("🆕 [dev-auth] 注册成功：{} ({})", user.email, user.id);
-    match mint_token(&user) {
-        Ok(token) => (StatusCode::CREATED, Json(AuthResponse { token, user })).into_response(),
+    match AuthResponse::mint(&user) {
+        Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
         Err(resp) => resp,
     }
 }
@@ -472,8 +494,8 @@ pub async fn login(State(state): State<AppState>, Json(req): Json<LoginRequest>)
 
     let user = row.info();
     info!("✅ [dev-auth] 登录成功：{} ({})", user.email, user.id);
-    match mint_token(&user) {
-        Ok(token) => Json(AuthResponse { token, user }).into_response(),
+    match AuthResponse::mint(&user) {
+        Ok(resp) => Json(resp).into_response(),
         Err(resp) => resp,
     }
 }
