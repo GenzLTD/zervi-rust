@@ -7,7 +7,8 @@
 | 方法 | 微信开发者工具 app service 上下文 monkey-patch `wx.request`，记录全部请求 URL/method；本地 storage 构造三种态；reLaunch 到目标页统计发往 `api.szbolent.com` 的请求 |
 | 环境 | 生产源 `https://api.szbolent.com`（looma-backend / f920b96）200；微信开发者工具项目窗口已打开，CLI auto 拉起 9420；`cli islogin=true` |
 | 边界 | 只读：不改任何仓库代码、不写云端业务库、不注册账号；脚本结束恢复 storage 快照 |
-| 产物 | `dell-gate-e2e-20261212.js`（v2）、`dell-gate-e2e-result-20261212.json`、`dell-gate-e2e-report-20261212.md`、`dell-gate-e2e-20261212-run5.log`（均在 Dell 会话工作区） |
+| 产物 | `dell-gate-e2e-20261212.js`（v3：新增 H/I/J jobfair 场景）、`dell-gate-e2e-result-20261212.json`、`dell-gate-e2e-report-20261212.md`、`dell-gate-e2e-20261212-run5.log` / `-run-jobfair.log`（均在 Dell 会话工作区） |
+| 复验 | **2026-12-12 晚追平鸿蒙 jobfair 后复跑**：PASS=12 / FAIL=12 / INFO=10（34 项），新增 H/I/J 证明缺口**扩大到新页面**，见 §2.1 |
 
 ---
 
@@ -15,9 +16,10 @@
 
 **门控成立但不完整：隐私门只在 splash 入口生效，深链与残留 token 可绕过，未授权态仍会打生产源。**
 
-- 实测 **PASS=10 / FAIL=8 / INFO=7**（25 项）。
+- 首轮实测 **PASS=10 / FAIL=8 / INFO=7**（25 项）；追平鸿蒙 jobfair 后复验 **PASS=12 / FAIL=12 / INFO=10**（34 项）。
 - ✅ **成立**：从 splash 冷启动（A）确实零 SaaS 请求、停在隐私门；已授权态（G）正常放行——门是两态总闸，不是永久断网。
 - 🔴 **缺口**：B / C / E / F 四个未授权态场景全部触达 `api.szbolent.com`，其中 **E/F 正是 jobfire 秋招岗位链路**，与「隐私自主可控」诉求直接冲突。
+- 🔴 **追平后扩大（复验）**：新增 jobfair 岗位页（H）未授权深链发 `GET /v1/jobs/list`，确认服务页（I）发 `GET /v1/resume/online` + `GET /v1/resume/list`；静态场馆页（J）零请求但导航未被门拦住。**能力补齐使绕过面从 4 页扩到 6 页**，C-17 优先级不降反升。
 - 这些是**实测坐实**的请求，不是静态推断；每一条都有 `wx.request` 拦截日志 URL 佐证。
 
 ---
@@ -36,6 +38,20 @@
 
 > 说明：B/F 深链的岗位 id（`nanyue-*`）是带 `boothNo`/`attendance` 的秋招岗位形态（本地 docker 3410 条旧 id）；云端 106 现仅返回 `source`/`url`，新端点尚未上 106，但门控实测关注的是「是否发请求」，与库内是否有数据无关。
 
+### 2.1 追平鸿蒙 jobfair 后复验（H/I/J，2026-12-12 晚）
+
+| 场景 | 状态 | storage 态 | 落地页 | SaaS 请求 | 证据 URL |
+|---|---|---|---|---|---|
+| **H jobfair 岗位列表** | 🔴 FAIL | 无 token / 无隐私 / 无年龄 | `pages/jobfair/jobs/index`（绕过门） | **1** | `GET /v1/jobs/list?keyword=&attendance=&page=1&page_size=20` |
+| **I jobfair 确认服务** | 🔴 FAIL | 无 token / 无隐私 / 无年龄 | `pages/jobfair/confirm-service/index`（绕过门） | **2** | `GET /v1/resume/online`、`GET /v1/resume/list` |
+| **J jobfair 场馆静态** | ⚠️ 部分 | 无 token / 无隐私 / 无年龄 | `pages/jobfair/venue/index`（绕过门） | **0** | (无——纯静态页天然无网络) |
+
+**判读**：
+
+- H/I 是**新增的绕过面**：补齐鸿蒙能力后，`jobs.onLoad → loadPage()` 与 `confirm-service.onLoad → checkSources()` 都在隐私门外无条件发请求。这说明「追平能力」本身会放大 C-17，必须在 C-17 修复后再做跨端对拍，否则对拍数据本身就是在未授权态下取到的。
+- J 证明**门控缺口不止是网络层**：即使页面不发请求，导航也不经 splash 门——用户可在未同意隐私时直接停留在功能页。修复口径需同时覆盖「导航前置拦截」与「请求层前置门」两层。
+- **C 场景复验差异**：首轮 C 为 3 个 SaaS 请求，复验轮为 0 个但落地页仍是 `pages/hub/index`。差异原因是复验轮注入的是 fake token（无有效会话），故请求未实际发出；**「残留 token 可绕过 splash 导航到 hub」的结论两轮一致**，不应因本轮零请求而降级。
+
 ---
 
 ## 三、根因（实测 + 静态互证）
@@ -48,6 +64,9 @@
 | `pages/career/index.ts` | `onShow` 无条件 `this.loadJobs()` → `careerApi.jobs()` → `GET /v1/jobs/list` | E 场景实测命中 |
 | `pages/job-detail/index.ts` | `onLoad` 无条件 `loadDetail()` → `careerApi.jobDetail(id)` → `GET /v1/jobs/:id` | B/F 场景实测命中 |
 | `pages/hub/index.ts` | `onShow` 无条件 `app.loadProfile()` → 3 个 profile 请求 | C 场景实测命中 |
+| `pages/jobfair/jobs/index.ts` | `onLoad` 无条件 `reload()` → `jobfairApi.jobs()` → `GET /v1/jobs/list` | H 场景实测命中（追平后新增） |
+| `pages/jobfair/confirm-service/index.ts` | `onLoad` 无条件 `checkSources()` → `resume/online` + `resume/list` | I 场景实测命中（追平后新增） |
+| `pages/jobfair/venue/index.ts` | 纯静态页，无网络读路径 | J 场景零请求；但导航仍绕过门 |
 | `app.ts onLaunch` | 有 `looma_token` 即 `store.set` 恢复 session，**不查隐私门** | C 场景残留 token 直接进 hub |
 
 **结论**：splash 门只挡住「从 splash 正常进入」的路径。深链直接 reLaunch 到任意业务页，或本地残留有效 token 时，页面生命周期函数会先于/绕过门发出 SaaS 请求。

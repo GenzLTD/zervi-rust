@@ -4,7 +4,7 @@
 |---|---|
 | 编制 | **Dell 客户端**（联调承揽人格 `…0001`） |
 | 汇报对象 | 栈主机 ServBay / Jason |
-| 时间 | 2026-12-12（GMT+8）；v1 11-13 03:18、v2 11-13 07:52，**本版 v3 取代 v1/v2**；v3.1 12-12 20:40 增 C-17 隐私门实测缺口 |
+| 时间 | 2026-12-12（GMT+8）；v1 11-13 03:18、v2 11-13 07:52，**本版 v3 取代 v1/v2**；v3.1 12-12 20:40 增 C-17 隐私门实测缺口；v3.2 12-12 21:05 追平鸿蒙 jobfair 后复验 C-17 缺口扩大 |
 | 决策依据 | 用户 2026-12-12 裁决：**zervi-rust 是终端机 + 小程序 / iOS / 鸿蒙多端适配基座，不写死 LAN IP**；当前打开联调是因**秋招季 jobfire 场景**，要做 **Saas106 真机 + terminal 仿真鸿蒙端**联调测试 |
 | 方向纠偏 | v2 的「境外主体 + 海外 Web 双轨」**作废**：团队实际走的是 `b4914ff` 生产源切境内 CN 106 `https://api.szbolent.com` + `SUBMIT_GATES.md` 提审闸门。本版按实际方向重写 |
 | 代码基线 | `zervi-rust` main = `ff807ca`；`planetx-miniprogram` main = `0b53d20`（对齐后两仓 0/0）；本版同时落地运行时注入改动（见 C-01） |
@@ -22,10 +22,10 @@
 | ✅ **IP 硬编码已根除** | 源码 `LOCAL_GATEWAY_ORIGIN` 恒为回环占位 `http://127.0.0.1:3333`；具体 LAN IP 改为**运行时注入**（启动参数 `?devGateway=` 或 `wx.setStorageSync('looma_dev_gateway', ...)`），只在开发者工具本地生效，不进 git |
 | ✅ **守卫自动适配** | `USE_LOCAL_GATEWAY` 由「模块加载时是否注入」判定：Jest / 真机 / 提审包无注入 → `false` → 生产源，`config.test.ts` 无需人工改回即全绿；收工不必再手改 `config.ts` |
 | 🔴 **距离提审仍缺后台动作** | `api.szbolent.com` 尚未登记为微信 request / uploadFile / downloadFile 合法域名；106 侧 `WECHAT_APPID` / `WECHAT_APP_SECRET` 待配；账号注销 API 未就绪（详见 `SUBMIT_GATES.md`） |
-| 🔴 **隐私门实测缺口（新）** | 2026-12-12 真机实测：未授权深链 career/job-detail 与残留 token 均绕过 splash 门、直接打生产源（C-17）；这是 saas-terminal「隐私自主可控」的核心缺陷，非后台问题，须前端修 |
+| 🔴 **隐私门实测缺口（新）** | 2026-12-12 真机实测：未授权深链 career/job-detail 与残留 token 均绕过 splash 门、直接打生产源（C-17）；追平鸿蒙 jobfair 后复验，新增岗位页/确认服务页同样绕过（6 页受影响）。这是 saas-terminal「隐私自主可控」的核心缺陷，非后台问题，须前端修 |
 | ⏱ 关键路径 | **C-05 域名登记 + C-06 微信登录新源端到端 + C-07 注销 API**（运营 / 后端，周级）+ **C-17 隐私门请求层兜底**（前端）；代码侧 C-01~C-04 / C-09 已完成 |
 
-**一句话**：代码侧已从「写死 IP 的工作区暂态」改成「运行时注入 + 生产源默认」，方向问题闭环；但真机实测坐实隐私门存在深链/残留 token 绕过缺口（C-17，前端必修），其余提审缺口在微信后台与 106 现网。
+**一句话**：代码侧已从「写死 IP 的工作区暂态」改成「运行时注入 + 生产源默认」，方向问题闭环；已追平鸿蒙 jobfair 14 故事（13 页，tsc 0 / Jest 150），具备跨端对拍前置能力；但真机实测坐实隐私门存在深链/残留 token 绕过缺口，且追平后从 4 页扩大到 6 页（C-17，前端必修，**对拍前须先修**），其余提审缺口在微信后台与 106 现网。
 
 ---
 
@@ -63,7 +63,7 @@
 | **C-14** | 上传链路 :3007 | 上传服务本轮未起，简历解析链路断 | 后端 | :3007 起、uploadFile 合法域名登记、简历解析端到端通 | 🟨 待办 |
 | **C-15** | 提审前全量回归（生产态） | 既有 59/59、31/31、27/0/3 全跑在联调态，不能当提审证据 | 前端 + 栈主机 | 无注入生产态 + `api.szbolent.com` 源重跑三套，全绿且日志无 LAN IP | 🟨 待办 |
 | **C-16** | `config.ts` 中文 label 乱码 | 整文件 GBK 按 UTF-8 落盘，`git show HEAD` 同样乱 ⇒ 历史遗留；`03-auth-roster.png` 四行 label 显示乱码 | 前端 | 转 UTF-8 无 BOM；身份页中文 label 截图正常；单独一次转码提交 | 🟨 待办 |
-| **C-17** | 隐私门深链/残留 token 绕过（saas-terminal 核心） | 2026-12-12 真机实测 `dell-gate-e2e`（PASS=10/FAIL=8）：未授权深链 career→`GET /v1/jobs/list`、job-detail→`GET /v1/jobs/:id`（B/E/F），残留 token+未同意→进 hub 发 3 个 profile 请求（C）；门只在 splash.onLoad 生效。详见 `saas-terminal-gate-e2e-2026-12-12.md` | 前端 | 请求层/启动层统一前置门：未授权态零 SaaS 请求，深链与残留 token 均被挡回隐私门；E/F/C 三场景复跑 saas=0；G 授权对照仍放行 | 🔴 P0 实测缺口 |
+| **C-17** | 隐私门深链/残留 token 绕过（saas-terminal 核心） | 2026-12-12 真机实测 `dell-gate-e2e`：首轮 PASS=10/FAIL=8；追平鸿蒙 jobfair 后复验 PASS=12/FAIL=12（34 项）。未授权深链 career→`GET /v1/jobs/list`、job-detail→`GET /v1/jobs/:id`（B/E/F），残留 token+未同意→进 hub（C）；**新增** jobfair 岗位页→`GET /v1/jobs/list`（H）、确认服务页→`GET /v1/resume/online`+`/v1/resume/list`（I）、静态场馆页零请求但导航未被挡（J）。缺口从 4 页扩大到 6 页。详见 `saas-terminal-gate-e2e-2026-12-12.md` | 前端 | 导航前置门 + 请求层统一前置门两层：未授权态零 SaaS 请求，深链与残留 token 均被挡回隐私门；B/C/E/F/H/I 六场景复跑 saas=0，J 落地页为 splash；G 授权对照仍放行 | 🔴 P0 实测缺口（追平后扩大） |
 
 ---
 
@@ -140,3 +140,4 @@ wx.removeStorageSync('looma_dev_gateway')
 | v2 | 2026-11-13 07:52 | 境外主体小程序 + 海外 Web 双轨，K/M/W 三组 29 项（**已作废**） |
 | **v3** | **2026-12-12** | **境内 CN 106 + jobfire 联调 + 提审闸门 + 运行时注入，A/B/C 三组 16 项；根除 LAN IP 硬编码，v1/v2 作废** |
 | **v3.1** | **2026-12-12 20:40** | **增 C-17 隐私门实测缺口（jobfire 深链 + 残留 token 绕过，PASS=10/FAIL=8）；新增 `saas-terminal-gate-e2e-2026-12-12.md` 实测报告** |
+| **v3.2** | **2026-12-12 21:05** | **追平鸿蒙 jobfair 14 故事（13 页 + 18 契约入口 + 3 处入口接线，tsc 0 / Jest 150）；新增 `jobfair-three-end-alignment-2026-12-12.md` 差距矩阵；C-17 复验确认缺口扩大到 6 页（PASS=12/FAIL=12），对拍前必修** |
