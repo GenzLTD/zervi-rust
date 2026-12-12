@@ -85,5 +85,6 @@
 ## 6. 与其他交付文档的关系
 
 - `saas-terminal-gate-e2e-2026-12-12.md`：隐私门实测缺口（C-17），是本轮对拍复验的前置约束。
+- `jobfair-local-adaptation-2026-12-12.md`：**106 未部署阶段的本地适配基线**（mock 契约服务 + 19/19 实测 + 四处字段漂移修复清单），后端发版前先跑这一份。
 - `dell-miniprogram-release-checklist-2026-11-13.md`（v3.1）：上架闸门；jobfair 页面属产品能力补齐，不替代 C-05 域名登记等后台动作。
 - `THREE-END-DUIPAN.md`（鸿蒙仓）：对拍矩阵母版，下一轮补 jobfair 列应回写该文档。
