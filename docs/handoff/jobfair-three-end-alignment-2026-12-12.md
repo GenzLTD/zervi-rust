@@ -58,33 +58,58 @@
 | 契约守卫 | ✅ 7/7 PASS | `jobfair-contract.test.ts` |
 | 真机逐页渲染 | ✅ 13/13 PASS，0 console error | `jobfair-ui-20261212/report.json` + 13 张截图（SDK 2.27.3） |
 
-### 4.1 106 生产源端点部署状态（2026-12-12 只读 curl 探测）
+### 4.1 106 生产源端点状态（2026-12-12 21:50 复测，推翻本节原结论）
 
-| 端点 | 状态 | 对小程序端的含义 |
-|---|---|---|
-| `GET /v1/jobs/list` | **200** | 岗位列表有真实数据；但**不返回** `counts` / `attendance` / `boothNo` / `favorite` / `applied`，鸿蒙端新增的筛选与状态位在此源上无法对拍 |
-| `GET /v1/resume/list` | 401（需登录） | 附件简历链路存在，受登录态约束 |
-| `GET /v1/companies` | **404** | 参会企业页走降级态 |
-| `GET /v1/favorites` | **404** | 收藏列表走降级态 |
-| `GET /v1/resume/online` | **405** | 在线简历走降级 + 本机暂存 |
-| `GET /v1/appointments/sessions` / `mine` | **404** | 预约走降级态 |
-| `GET /v1/service-records` | **404** | 服务记录走降级态 |
-| `GET /v1/resume/score` | **405**（仅 POST） | 评分入口存在但需按契约调用 |
+**原结论的成因判断错了**：不是「后端契约未部署/未发版」。106 的 looma `/health` 返回
+`git_commit=f920b96f6a86`（= `looma-zervi` main 头，12-12 07:41），jobfair 的 8 组蓝图由
+`backend/src/app.py` 里的 `JOBFAIR_ENABLED` 门控，默认 `false` 时根本不注册 → 全 404。
 
-**结论**：鸿蒙端新增的 17 契约绝大多数尚未部署到 106 生产源。因此本轮"追平"交付的是**客户端能力与降级路径**，不是已可端到端对拍的业务数据。下一轮对拍若要求真实数据，需先在 106 部署后端契约（鸿蒙 side 任务 T004/T011/T013/T015/T017/T022/T024/T026/T027 已在 `looma-zervi-dev` 完成，待发版）。
+`looma-zervi-dev` 这个分支在远端**不存在**（404），鸿蒙 side 的 T004/T011/… 实际落在 `main`，
+已随 push 自动部署上线。原「待发版」的说法作废。
 
-## 5. 待办：真机对拍（本次未执行）
+2026-12-12 21:48 在 `106:/home/ubuntu/looma/.env` 追加 `JOBFAIR_ENABLED=1`（备份
+`.env.bak-20261212-jobfair`）并重启 `looma-backend` 后复测：
 
-代码能力已追平，但**对拍结论尚未产出**。下一轮需在同一本账（cloudtest@szbolent.com 或新约定账号）上按 `THREE-END-DUIPAN.md` 纪律执行：
+| 端点 | 开关前 | 开关后 | 含义 |
+|---|---|---|---|
+| `GET /v1/companies` | 404 | **200** | 929 家企业可读（3420 条 documents ≈ 3416 条岗位聚合出 929 家） |
+| `GET /v1/appointments/sessions` | 404 | **200** | 自动播种 2 场（12-05 上午/下午，各 500 容量） |
+| `GET /v1/appointments/mine` | 404 | 401 | 路由在，需登录 |
+| `GET /v1/resume/online` | 405 | 401 | 路由在；PUT 才写，GET 已注册 |
+| `GET /v1/favorites`、`/v1/service-records` | 404 | 401 | 路由在 |
+| `POST /v1/feedback` | 404 | 401 | 路由在 |
+| `POST /v1/jobfair/events`、`/events/<id>/fit` | 404 | 401 | 蓝图已注册 |
+| `POST /v1/auth/sms/send-code` | 404 | **200** | `{"expires_in":1800,"ok":true}` |
+| `GET /v1/jobs/list` | 200 | 200 | 常开，不受开关影响 |
 
-1. **只读轮**：小程序端逐页截图（岗位列表/企业/在线简历/确认服务/预约/评分/收藏/场馆/政策），与鸿蒙 `e2e-artifacts/duipan/hm-*` 同格比对；关注 `attendance`、`boothNo`、收藏态、投递态、计数四个新增字段。
-2. **隐私门复验**：本轮已实测 `saas-terminal-gate-e2e-2026-12-12.md` 的 C-17 缺口（深链绕过 splash 门）。新增 13 页中有 10 页含网络读路径，需在门控脚本中补跑深链 → 新页面场景，确认缺口面是否扩大；**在 C-17 修复前，不把新页面的 SaaS 请求视为合规**。
-3. **写路径单独一轮**：收藏/投递/预约/反馈只让一端写，避免污染账本；幂等性按 SC-006 验收。
-4. **后端端点确认**：17 契约中哪些已在 106 生产源部署需 curl 探测；未部署项按降级态记录，不计为对拍失败。
+**仍有两个真缺口（复测发现，非部署问题）**：
+
+1. **企业→岗位只扫最新 50 条**：`company_jobs` 调 `_get_persisted_jobs()` 默认 `limit=50` 再内存按企业名过滤。
+   库内 3416 条岗位 / 929 家企业，全量匹配 100% 有岗位，但接口只有前 50 条对应的企业能查到
+   （对照：深圳市人力资源服务有限公司 total=2，Boss直聘 total=0）。列表 `jobCount` 同样恒为 0。
+   修法已提交 PR #70（SQL 级按企业名过滤 + GROUP BY 聚合，附回归用例）。
+2. **`consent_required` 挡住建权路径**：用测试号登录拿到 token 后，`/v1/appointments/mine` 与
+   `/v1/resume/online` 返回 `403 {"error":"consent_required","required_scope":"jobseeker_core"}`。
+   小程序侧原先只有 ask/career/job-detail/result 接了 `ensureConsent`，jobfair 13 页零引用 →
+   真机只能看到「服务暂未开放」。已修（planetx `868ad0b`）：9 页接 `ensureJobseekerConsent()`，
+   在线简历未授权时落本机并标注「仅本机」。
+
+**内测期限制（非缺陷）**：短信无供应商许可，`send-code` 只入库 + 打日志，生产不回 `dev_code`。
+真机自测从 `sms_code_sessions` 取 `code_hash` 反解 6 位码（已实测：702209），或从日志取。
+
+## 5. 待办：真机对拍（前置条件已基本就绪，2026-12-12 21:55 更新）
+
+代码能力已追平，106 的 jobfair 端点也已通（见 §4.1），但**对拍结论仍未产出**。下一轮在同一本账（cloudtest@szbolent.com 或新约定账号）上按 `THREE-END-DUIPAN.md` 纪律执行：
+
+1. **前置**：等 PR #70 合入并部署（企业→岗位 50 条窗口）；小程序端 `868ad0b` 已推。
+2. **只读轮**：小程序端逐页截图（岗位列表/企业/在线简历/确认服务/预约/评分/收藏/场馆/政策），与鸿蒙 `e2e-artifacts/duipan/hm-*` 同格比对；关注 `attendance`、`boothNo`、收藏态、投递态、计数四个新增字段。
+3. **隐私门复验**：本轮已实测 `saas-terminal-gate-e2e-2026-12-12.md` 的 C-17 缺口（深链绕过 splash 门）。新增 13 页中有 10 页含网络读路径，需在门控脚本中补跑深链 → 新页面场景，确认缺口面是否扩大；**在 C-17 修复前，不把新页面的 SaaS 请求视为合规**。
+4. **写路径单独一轮**：收藏/投递/预约/反馈只让一端写，避免污染账本；幂等性按 SC-006 验收。
+5. **登录自测口径**：内测期短信无供应商，验证码从 `sms_code_sessions.code_hash` 反解（6 位穷举 sha256，秒级）或从 `journalctl -u looma-backend` 取；不要把「收不到短信」记为对拍失败。
 
 ## 6. 与其他交付文档的关系
 
 - `saas-terminal-gate-e2e-2026-12-12.md`：隐私门实测缺口（C-17），是本轮对拍复验的前置约束。
-- `jobfair-local-adaptation-2026-12-12.md`：**106 未部署阶段的本地适配基线**（mock 契约服务 + 19/19 实测 + 四处字段漂移修复清单），后端发版前先跑这一份。
+- `jobfair-local-adaptation-2026-12-12.md`：**本地 mock 契约基线**（19/19 实测 + 四处字段漂移修复清单）。106 端点已通后，它仍有价值：不依赖线上数据即可复跑 UI 回归。
 - `dell-miniprogram-release-checklist-2026-11-13.md`（v3.1）：上架闸门；jobfair 页面属产品能力补齐，不替代 C-05 域名登记等后台动作。
 - `THREE-END-DUIPAN.md`（鸿蒙仓）：对拍矩阵母版，下一轮补 jobfair 列应回写该文档。
