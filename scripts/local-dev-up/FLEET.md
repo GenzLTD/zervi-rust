@@ -44,12 +44,11 @@ Dell / Surface 若自备 PostgreSQL 16，也可临时当栈主机。Mac 当栈�
 ## 客户端（Surface / Mac / Dell）
 
 1. 同两仓 clone；`git fetch --all` 拉齐 PR 分支（单分支 clone 会看不到 `docs/local-dev-pointer` 等）。
-2. 临时改 `planetx-miniprogram/packages/miniprogram/utils/config.ts`（**勿提交**）：
+2. **不改 `config.ts`**：在微信开发者工具本地注入栈主机地址（二选一，注入后重新编译）：
+   - Console：`wx.setStorageSync('looma_dev_gateway', 'http://<栈主机IP>:3333')`
+   - 或自定义编译条件启动参数：`?devGateway=http%3A%2F%2F<栈主机IP>%3A3333`
 
-   ```ts
-   const USE_LOCAL_GATEWAY = true
-   const LOCAL_GATEWAY_ORIGIN = 'http://192.168.x.x:3333'  // 栈主机 LAN IP
-   ```
+   收工清除：`wx.removeStorageSync('looma_dev_gateway')` 后重编译，自动回落生产源，无需手动改回 `false`。源码 `LOCAL_GATEWAY_ORIGIN` 恒为回环占位 `http://127.0.0.1:3333`；换机 / 换网段只改注入值。
 
 3. **登录两条路**（stub 跑在**栈主机**，客户端不要起 :5200）：
    - **local_auth（Mac/华为已通）**：planetx `api.ts` 在 `USE_LOCAL_GATEWAY` 下改打 register/login（`mp-devtools@local.test` / `Passw0rd!`）。

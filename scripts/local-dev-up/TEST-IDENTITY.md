@@ -2,7 +2,15 @@
 
 给 ServBay、Dell、Surface、Mac、szpeter-Win 对齐用。认的是同一个人，不是同一个登录框。
 
-栈主机入口 **IP 以栈主机当次通报为准**，端口固定 `3333`（网关）/ `5200`（Looma）/ `5670`（工人页）。本文件里的地址只是当次通报，不是永久入口；唯一需要写进代码的是客户端 `planetx-miniprogram/packages/miniprogram/utils/config.ts` 的 `LOCAL_GATEWAY_ORIGIN`（编译期常量，其余派生值由它推导）。当次通报（2026-11-12 傍晚，`en0`）：`192.168.3.96`。上午的 `192.168.110.119` 已不在这块网卡上，不要再用。
+栈主机入口 **IP 以栈主机当次通报为准**，端口固定 `3333`（网关）/ `5200`（Looma）/ `5670`（工人页）。**仓库不写死 IP**：本文件所有 `<栈主机IP>` 都是占位符，由栈主机当次口头/消息通报，收到后填进本机命令，不改文件、不提交。
+
+> 2026-12-12 方向修正（`54d6e8b` 的教训）：zervi-rust 是终端机 + 小程序 / iOS / 鸿蒙多端适配的后端基座，把某台机器当时的 LAN IP（`110.119` → `3.96`）写进文档或源码，换机 / 换网段 / 换 WiFi 即失效，不符合多端适配方向。
+>
+> **小程序客户端不再改 `config.ts`**：联调地址改为运行时注入，两种方式任选其一，注入后重新编译：
+> ① 自定义编译条件启动参数 `?devGateway=http%3A%2F%2F<栈主机IP>%3A3333`；
+> ② 开发者工具 Console：`wx.setStorageSync('looma_dev_gateway', 'http://<栈主机IP>:3333')`。
+> 清除：`wx.removeStorageSync('looma_dev_gateway')` 后重编译，回落生产源 `https://api.szbolent.com`。
+> 源码里 `LOCAL_GATEWAY_ORIGIN` 恒为回环占位 `http://127.0.0.1:3333`，`USE_LOCAL_GATEWAY` 在无注入时恒 `false`；`config.test.ts` 已钉死源码不得出现具体 LAN IP。
 
 2026-11-12 日间只 Surface 参与：它按 `beta_free` → `beta_supporter` → `beta_pro` → `beta_admin` 逐个切换，核对 `…0001` 到 `…0004`。另外三台今天不登录。名册本身不改。
 
@@ -65,7 +73,7 @@ FlexJob 注册入参必须是 `Candidate`、`Recruiter`、`Admin`（首字母大
 
 ## 发给四台客户端
 
-栈主机 = ServBay（Mac），局域网 IP `192.168.3.96`。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://192.168.3.96:3333`，Looma `http://192.168.3.96:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
+栈主机 = ServBay（Mac），局域网 IP **以当次通报为准**（下文记作 `<栈主机IP>`，仓库不写死）。账本 = SQLite `backend/data/looma.db`（四个 beta 邮箱已按名册对齐）+ FlexJob MySQL `127.0.0.1:3308/adirp_auth`（`13800001001`、`13800001003` 已按名册对齐）。客户端入口：网关 `http://<栈主机IP>:3333`，Looma `http://<栈主机IP>:5200`（均对局域网开放）。不建库、不注册新人。FlexJob 注册 role 要写 `Candidate` / `Recruiter`。
 
 ## 栈主机做一次
 
@@ -134,9 +142,9 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 ## 四台客户端
 
 1. 不复制 `looma.db`，不启动自己的 Looma，不启动 FlexJob 的 MySQL。
-2. PlanetX 开发者工具只改本机、不提交：`USE_LOCAL_GATEWAY = true`，`LOCAL_GATEWAY_ORIGIN` 指向 `http://192.168.3.96:3333`。收工改回 `false`。
+2. PlanetX 开发者工具**不改 `config.ts`**：在 Console 执行 `wx.setStorageSync('looma_dev_gateway', 'http://<栈主机IP>:3333')`（或用启动参数 `?devGateway=`），重新编译即进入联调态；收工 `wx.removeStorageSync('looma_dev_gateway')` 再重编译，回落生产源。源码 `USE_LOCAL_GATEWAY` 恒为运行时判定，无注入即 `false`，不需要手动改回。
 3. 只登自己那一格：Dell 用 `beta_free@looma.test` / `13800001001`，Surface 用 `beta_pro@looma.test` / `13800001003`，Mac 用 `beta_admin@looma.test`，szpeter-Win 用 `beta_supporter@looma.test`。不要走微信 stub 那个固定 `sub`。
-4. FlexJob 工人页只有 Dell 打开，网关填 `http://192.168.3.96:3333`。Surface 用企业账号，不在工人页里登承揽人。
+4. FlexJob 工人页只有 Dell 打开，网关填 `http://<栈主机IP>:3333`（页面按 host 自适应时以输入框现值为准）。Surface 用企业账号，不在工人页里登承揽人。
 5. 工人页网关输入框已自适应：从局域网打开自动推导 `http://<页面主机>:3333`，本机打开默认 `127.0.0.1:3333`（2026-11-12 起；旧缓存请强刷一次，sessionStorage 存过旧值的以输入框现值为准）。
 
 企业面是两条通路，各验各的：
@@ -153,8 +161,8 @@ UPDATE users SET id = '00000000-0000-4000-8000-000000000003' WHERE phone = '1380
 客户端自检：
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.3.96:3333/health"
-curl -s -o /dev/null -w "%{http_code}\n" "http://192.168.3.96:5200/health"
+curl -s -o /dev/null -w "%{http_code}\n" "http://<栈主机IP>:3333/health"
+curl -s -o /dev/null -w "%{http_code}\n" "http://<栈主机IP>:5200/health"
 ```
 
 返回 `200` 再登录。登录成功后看返回的用户 id，对不上名册就停，不要在本机再注册一个。
