@@ -1,0 +1,40 @@
+{
+  "id": "resume.identity.v1",
+  "title": "简历外部标识（external_id）——稳定引用与幂等入库（P1 决议 A 落地）",
+  "notes": "真源在本文件。P1 背景（MATRIX 横切事实 resume_id 行）：zervi-rust resume_id = pg i64、looma-zervi = sqlite 行号/UUID，域不同不可互传。决议 A：两端统一公式计算 external_id，ingest/upload 返回、match/jd-match/application 接受按 external_id 解析。公式钉死为 zervi-rust 既有实现（resume-service/src/routes.rs:1450 content_fp）：sha256_hex(utf8(owner_id + \"\\n\" + markdown))，owner_id = 后端本地 user_id（principal），分隔符为 0x0A 单字节，markdown 为 strip 后正文。稳定性域：同一后端内 (owner, 内容) 唯一且可重算——幂等重传不产生重复行（106 曾因 looma ingest 无幂等产生 documents 3421/3424 重复行）；跨后端公式相同但 owner 不同 → external_id 不同，跨源仍按 B 语义（切源重传），本契约不承诺跨后端同值。metadata 存储键为后端内部实现：zervi-rust=$.content_fp（历史键，不动），looma-zervi=$.external_id（新键）；API 一律只见 external_id 字段。存量行无指纹：重传一次即新建带指纹行，此后幂等（一次性迁移，不做回填）。",
+  "endpoints": {
+    "POST /v1/resume/ingest（两端）": {
+      "compute": "服务端计算 external_id = sha256_hex(owner_id + \"\\n\" + markdown)，写入 metadata，不接受客户端传入（防公式漂移与伪造）",
+      "idempotency": "命中已有行（owner + external_id 相同，doc_type='resume'）→ 200，返回既有 resume_id + external_id，duplicate=true；不新建行、不重复扣配额、不重跑附带动作（zervi-rust：库内 match 跳过，match_status=skipped_duplicate）",
+      "response_add": "external_id: string（64 位 hex）；duplicate: boolean（缺省 false，zervi-rust 历史响应不含该键视为 false）",
+      "owner_salting": "不同 owner 同一 markdown → 不同 external_id、互不可见（归属校验照旧）"
+    },
+    "POST /v1/resume/upload（looma-zervi）": {
+      "compute": "MarkItDown 转 markdown 后同公式计算（filename 不参与哈希：同名不同内容 → 不同 id，同内容不同名 → 幂等命中）",
+      "idempotency": "命中 → 退还本次配额扣减（refund），返回既有 resume_id + external_id + duplicate=true + 既有 extracted/status（complete|partial 按既有行 documents.status/extracted 判定），不新建行、不重跑 LLM 提取",
+      "response_add": "external_id: string"
+    },
+    "resolution（接受 resume_external_id）": {
+      "endpoints": "POST /v1/jobs/match（looma-zervi，fair 与单岗同入口）、POST /v1/jobs/jd-match（zervi-rust）、POST /v1/application（两端）",
+      "precedence": "resume_text（若有）> resume_id > resume_external_id；两者都缺按各端点既有 400/422",
+      "lookup": "doc_type='resume' + metadata 指纹键匹配（zervi-rust 读 $.content_fp，looma-zervi 读 $.external_id）+ owner 归属；解析成功后等同 resume_id 语义（looma fair 模式报告 resume_id 回填解析出的内部 id）",
+      "errors": "未命中 → 404 not_found（简历不存在）；归属不符沿用各端点既有语义（zervi-rust jd-match 403 forbidden，looma 统一 404）",
+      "shape": "resume_external_id: string（64 hex，服务端不校验格式只做等值匹配——非 hex 值自然无命中 → 404）"
+    },
+    "GET /v1/resume/list（两端）": {
+      "response_add": "items[].external_id: string（zervi-rust 取 $.content_fp，无指纹的存量行为空串；looma 取 $.external_id）"
+    }
+  },
+  "terminal_consumption": {
+    "harmonyos": "上传/ingest 响应保存 external_id；切源后按 B 语义重传，新源返回的 external_id 覆盖保存（域不同不混用）",
+    "runner": "对拍场景各自上传、各取各 external_id；报告 id 归一化按 external_id 分域记录；A 落地后重复上传不再判红（duplicate=true 为合法响应）"
+  },
+  "acceptance_judgements": [
+    "同一 (owner, markdown) 重复 ingest/upload → 同一 resume_id、duplicate=true、行数不增（幂等判据，双端）",
+    "不同 owner 同 markdown → 不同 external_id、各自独立行、互查 404（owner 盐判据）",
+    "external_id 计算可复现：sha256_hex(utf8(owner_id + 0x0A + markdown))，与 zervi-rust content_fp 逐字节一致（公式判据）",
+    "match/jd-match/application 传 resume_external_id 可解析并走通主链路；未命中 404 信封沿用",
+    "ingest/upload/list 响应均含 external_id；存量无指纹行为空串/重传新建，不报错"
+  ],
+  "explicit_non_goals": "跨后端同值（owner 域不同）；客户端自定义 external_id；存量行指纹回填；GET /v1/resume/analysis 按 external_id 查询（v1.1 再议）"
+}

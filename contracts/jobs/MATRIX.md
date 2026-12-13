@@ -4,8 +4,9 @@
 > 「可比 / 只比结构 / 不可比 / 单端独有」，不要按端点字面路径对打。
 >
 > 契约文件真源：`library_match.v1.json`（Rust 库内匹配）、`jd_match.v1.json`（Rust JD 匹配）、
-> `saas_match.v1.json`（Python SaaS 匹配）、`fair_match.v1.json`（SaaS 招聘会撮合推荐，目标态）。
-> 本表是四者的能力视图 + 跨后端裁决表。
+> `saas_match.v1.json`（Python SaaS 匹配）、`fair_match.v1.json`（SaaS 招聘会撮合推荐，目标态）、
+> `resume_identity.v1.json`（简历 external_id 稳定引用与幂等入库，P1 决议 A 落地）。
+> 本表是五者的能力视图 + 跨后端裁决表。
 
 ## 一、横切事实（先读这个）
 
@@ -13,7 +14,7 @@
 |---|---|---|---|
 | 错误信封 | `{error, message}`（LoomaError） | `{error, message}`（jsonify） | **精确可比** |
 | 配额 | consume_daily，无 boost，超限 429 `quota_exceeded` | consume_with_boost，超限 429 `quota_exceeded` + `upgrade` | 状态码可比；Python 多 upgrade 字段（只比 error 码） |
-| resume_id 域 | documents.id = **i64 数字串**（pg BIGSERIAL），`parse::<i64>` 失败即 400 | documents.id = **UUID 字符串**，按 `metadata.user_id` 归属校验 | **不同域，不可互传**。对拍场景各自上传、各取各 id，报告做 id 归一化（P1 已拍板 A；A 落地前 runner 一律按 B 处理） |
+| resume_id 域 | documents.id = **i64 数字串**（pg BIGSERIAL），`parse::<i64>` 失败即 400 | documents.id = **UUID 字符串**，按 `metadata.user_id` 归属校验 | **不同域，不可互传**；稳定引用统一走 `external_id`（`resume_identity.v1.json`：sha256(owner+markdown)，同后端幂等，跨后端仍各自重传）。对拍场景各自上传、各取各 id，报告做 id 归一化 |
 | 鉴权 | resolve_principal（AuthMode Optional/Required；本地 ZERVI_DEV_AUTH=1） | @optional_auth / @require_login（JWT） | 语义可比（401 信封一致） |
 | consent | require_consent（resume-service 侧） | @require_consent("jobseeker_core")（match/upload） | 403 consent_required 语义可比 |
 | LLM | 本机 Ollama 优先（未脱敏简历不出网），X1/DeepSeek 兜底 | DeepSeek（云端）+ Tatha 多维 pipeline | **输出非确定性，文本不可比** |
@@ -40,6 +41,6 @@
 4. **单端独有**（C3/C7、C9 撮合推荐、SaaS 的 jd-* 缺失）：runner 按 `backend: rust-only | saas-only` 标注跳过，不判红。
 5. **写链路**：云端侧默认只读（C1 只读分支/C2 等价分支/C4 不跑或清理）；投递/上传写链路只在本地两栈（zervi-rust vs 本地 looma-zervi）之间对拍。
 
-## 四、P1 决议（2026-12-13 拍板）
+## 四、P1 决议（2026-12-13 拍板，2026-12-14 落契约）
 
-- **resume_id 跨后端域**：已拍板 **A**——后端加 `external_id = sha256(owner + markdown)` 映射，两端 ingest 返回且接受、match/jd-match/application 按 external_id 解析；实施窗口 P3（与撮合管道同窗，均动 documents/ingest）。**A 落地前** runner/前端一律按 B 语义实现（切源重传，404 → 引导重新上传），A 合入后 runner 自动受益不返工。
+- **resume_id 跨后端域**：已拍板 **A**——后端加 `external_id = sha256(owner + markdown)` 映射，两端 ingest 返回且接受、match/jd-match/application 按 external_id 解析。**契约已落**：`resume_identity.v1.json`（公式钉死 zervi-rust 既有 `content_fp`；ingest/upload 幂等 + duplicate=true；match/jd-match/application 接受 `resume_external_id`；跨后端同值不在承诺内，跨源仍按 B 重传）。**A 落地前** runner/前端一律按 B 语义实现（切源重传，404 → 引导重新上传），A 合入后 runner 自动受益不返工。
