@@ -35,12 +35,36 @@ pub fn router(state: AppState) -> Router {
 struct CreateBody {
     #[serde(default)]
     resume_id: String,
+    /// resume_identity.v1：external_id（=metadata.content_fp）可替代 resume_id。
+    #[serde(default)]
+    resume_external_id: String,
     #[serde(default)]
     job_id: String,
     #[serde(default)]
     enterprise_id: String,
     #[serde(default)]
     source: String,
+}
+
+/// resume_identity.v1：按 external_id（zervi-rust 即 metadata.content_fp）+ 归属解析简历行。
+/// 未命中（含归属不符）返回 None，调用方按 404 处理。
+async fn find_resume_id_by_external(
+    state: &AppState,
+    user_id: &str,
+    external_id: &str,
+) -> Option<i64> {
+    documents::Entity::find()
+        .filter(documents::Column::DocType.eq("resume"))
+        .filter(sea_orm::sea_query::Expr::cust_with_values(
+            "metadata::json->>'content_fp' = $1 AND metadata::json->>'user_id' = $2",
+            [external_id.to_string(), user_id.to_string()],
+        ))
+        .order_by_desc(documents::Column::CreatedAt)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .map(|r| r.id)
 }
 
 async fn create_application(
@@ -55,15 +79,34 @@ async fn create_application(
     if let Err(r) = require_consent(&state, &principal, "application_submit").await {
         return r;
     }
-    if body.resume_id.trim().is_empty() || body.job_id.trim().is_empty() {
+    if (body.resume_id.trim().is_empty() && body.resume_external_id.trim().is_empty())
+        || body.job_id.trim().is_empty()
+    {
         return fail(
             StatusCode::BAD_REQUEST,
             "bad_request",
             "resume_id and job_id are required",
         );
     }
-    let Ok(resume_id) = body.resume_id.parse::<i64>() else {
-        return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在或不属于当前用户");
+    // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404。
+    let resume_id = if !body.resume_id.trim().is_empty() {
+        let Ok(id) = body.resume_id.parse::<i64>() else {
+            return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在或不属于当前用户");
+        };
+        id
+    } else {
+        match find_resume_id_by_external(
+            &state,
+            &principal.user_id,
+            body.resume_external_id.trim(),
+        )
+        .await
+        {
+            Some(id) => id,
+            None => {
+                return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在或不属于当前用户");
+            }
+        }
     };
     let owned = documents::Entity::find_by_id(resume_id)
         .one(&state.db)

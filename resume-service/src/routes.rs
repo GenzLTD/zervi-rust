@@ -282,6 +282,8 @@ async fn ingest_resume(
         return Json(json!({
             "resume_id": id,
             "status": api_status,
+            "external_id": fp,
+            "duplicate": true,
             "matches": [],
             "total_evaluated": 0,
             "match_status": "skipped_duplicate",
@@ -305,6 +307,8 @@ async fn ingest_resume(
             Json(json!({
                 "resume_id": id,
                 "status": api_status,
+                "external_id": fp,
+                "duplicate": false,
                 "matches": matched.get("matches").cloned().unwrap_or(json!([])),
                 "total_evaluated": matched.get("total_evaluated").cloned().unwrap_or(json!(0)),
                 "match_status": matched.get("match_status").cloned().unwrap_or(json!("ok")),
@@ -399,6 +403,7 @@ async fn list_resumes(State(state): State<AppState>, headers: HeaderMap) -> Resp
                 "file_size": r.file_size,
                 "uploaded_at": r.created_at.to_rfc3339(),
                 "extracted": meta.get("extracted").cloned().unwrap_or(json!({})),
+                "external_id": meta.get("content_fp").cloned().unwrap_or(json!("")),
             })
         })
         .collect();

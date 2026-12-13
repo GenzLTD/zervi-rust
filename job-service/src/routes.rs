@@ -193,6 +193,30 @@ struct JdMatchBody {
     jd_text: String,
     #[serde(default)]
     resume_id: String,
+    /// resume_identity.v1：external_id（=metadata.content_fp）可替代 resume_id。
+    #[serde(default)]
+    resume_external_id: String,
+}
+
+/// resume_identity.v1：按 external_id（zervi-rust 即 metadata.content_fp）+ 归属解析简历行。
+/// 未命中（含归属不符）返回 None，调用方按 404 处理。
+async fn find_resume_id_by_external(
+    state: &AppState,
+    user_id: &str,
+    external_id: &str,
+) -> Option<i64> {
+    documents::Entity::find()
+        .filter(documents::Column::DocType.eq("resume"))
+        .filter(sea_orm::sea_query::Expr::cust_with_values(
+            "metadata::json->>'content_fp' = $1 AND metadata::json->>'user_id' = $2",
+            [external_id.to_string(), user_id.to_string()],
+        ))
+        .order_by_desc(documents::Column::CreatedAt)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .map(|r| r.id)
 }
 
 /// `POST /v1/jobs/jd-match` — 粘贴 JD ↔ 指定简历 的适配度分析（求职侧新匹配机制）。
@@ -218,11 +242,25 @@ async fn jd_match(
             "jd 内容不足以计算匹配",
         );
     }
-    let resume_id = match body.resume_id.trim().parse::<i64>() {
-        Ok(id) => id,
-        Err(_) => {
-            return fail(StatusCode::BAD_REQUEST, "bad_request", "resume_id required");
+    // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404（不区分，防探测）。
+    let resume_id = if !body.resume_id.trim().is_empty() {
+        match body.resume_id.trim().parse::<i64>() {
+            Ok(id) => id,
+            Err(_) => {
+                return fail(StatusCode::BAD_REQUEST, "bad_request", "resume_id required");
+            }
         }
+    } else if !body.resume_external_id.trim().is_empty() {
+        match find_resume_id_by_external(&state, &principal.user_id, body.resume_external_id.trim())
+            .await
+        {
+            Some(id) => id,
+            None => {
+                return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在");
+            }
+        }
+    } else {
+        return fail(StatusCode::BAD_REQUEST, "bad_request", "resume_id required");
     };
     let Some(resume) = documents::Entity::find_by_id(resume_id)
         .one(&state.db)
