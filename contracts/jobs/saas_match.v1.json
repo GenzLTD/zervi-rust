@@ -1,0 +1,53 @@
+{
+  "id": "jobs.saas_match.v1",
+  "title": "SaaS 多维 LLM 匹配（looma-zervi Python 云端）",
+  "notes": "真源在本文件。与 zervi-rust 的 POST /v1/jobs/match 同路径、不同契约（对照 library_match.v1.json）：请求体超集（resume_id/job_description/scene）、分数域不同（0..100 Tatha 多维 vs 0..1 词面）、同步一次性返回。resume_id 为 documents.id 的 UUID 字符串，与 Rust 的数字域不可互传。鉴权 @optional_auth + @require_consent('jobseeker_core')；配额 consume_with_boost(RESOURCE_JOB_MATCH)（含 boost 包，超限 429 带 upgrade 提示）。错误信封 {error, message}。2026-12-13 起支持 resume_id：服务端按 id + doc_type=resume + json_extract(metadata,'$.user_id')=user_id 归属校验后取 metadata.markdown 全文（commit 9aad0f3）。",
+  "endpoints": {
+    "POST /v1/jobs/match": {
+      "auth": "optional（guest-anon 也可调用，配额按用户维度）",
+      "consent": "jobseeker_core",
+      "request": {
+        "resume_text": "string（与 resume_id 二选一）",
+        "resume_id": "string?（UUID；resume_text 为空时服务端按归属校验取全文；404 简历不存在 / 400 简历内容为空）",
+        "job_id": "string?（对单个库内职位匹配；不存在 404）",
+        "job_description": "string?（对粘贴的 ad-hoc JD 匹配，与 job_id 互斥优先；结构化提示字段 job_title/job_company/job_location/job_salary_range 一并组装）",
+        "scene": "string?（'jobfair' 时开启现场优先策略，需 JOBFAIR_ENABLED；对 matches 做已核实线下主体重排，分数不动）"
+      },
+      "target_priority": "job_description > job_id > 全库（persisted 空则 fallback mock）",
+      "errors": {
+        "400": "resume_text required（resume_text 与 resume_id 均空）/ 简历内容为空 / no_jobs（无目标职位时 400 带 matches=[] total_evaluated=0）",
+        "404": "简历不存在 / 职位 {job_id} 不存在",
+        "429": "quota_exceeded（带 upgrade 字段提示 boost）",
+        "500": "match_failed"
+      },
+      "response": {
+        "matches": "SaaSMatchItem[]",
+        "total_evaluated": "number"
+      },
+      "SaaSMatchItem": {
+        "scores": {
+          "overall": "0..100 整数刻度（Tatha 多维 LLM 打分）",
+          "summary": "string",
+          "fit_bullets": "string[]（匹配亮点）",
+          "gap_analysis": "GapItem[]（{skill, gap, suggestion, current_level, required_level, estimated_effort, priority}）",
+          "missing_skills": "string[]",
+          "improvement_plan": "string（markdown，多行行动计划）"
+        },
+        "fit_bullets": "string[]（顶层冗余副本）",
+        "gap_analysis": "GapItem[]（顶层冗余副本）",
+        "improvement_plan": "string（顶层冗余副本）"
+      },
+      "side_effect": "scene=jobfair 时 _apply_jobfair_match_priority 现场重排；user 非 guest 时 _record_match_trust / timeline match_scan"
+    }
+  },
+  "absent_on_this_backend": [
+    "POST /v1/jobs/jd-match（→ 405，被 jobs_bp 参数化路由捕获）",
+    "GET /v1/jobs/jd-match/:match_id（→ 404）",
+    "POST /v1/jobs/jd-deep-match（→ 405/404）"
+  ],
+  "companion_endpoints": {
+    "POST /v1/jobs/parse": "解析 JD 文本并【入库 job pool】（与 Rust 的不入库 sketch 语义不同，对拍时注意写副作用）",
+    "POST /v1/application": "{job_id, resume_id(UUID), source?} → 201 {application, already_exists:false} / 200 {application, already_exists:true}；存在性 _job_exists 独立判定（documents ownerless job + job_posts，commit 5942802）",
+    "POST /v1/resume/ingest": "{markdown, filename?, extracted?} → {resume_id(UUID), status: processed|stored}（DemoPeter thin-ingest，形状与 Rust 对齐、id 域不同）"
+  }
+}

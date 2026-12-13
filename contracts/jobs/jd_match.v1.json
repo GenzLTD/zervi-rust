@@ -1,0 +1,91 @@
+{
+  "id": "jobs.jd_match.v1",
+  "title": "JD ↔ 指定简历匹配（终端机后端 zervi-rust 独有）",
+  "notes": "真源在本文件。Python SaaS（looma-zervi）无 jd-match/jd-deep-match 端点（405/404），等价能力为 POST /v1/jobs/match + job_description（见 saas_match.v1.json）。resume_id / match_id 均为 documents.id 的数字字符串（pg BIGSERIAL），与 SaaS 的 UUID 域不同，跨后端不可互传。鉴权 AuthMode::Required；扣 JobMatch 日配额（consume_daily，无 boost，超限 429 quota_exceeded）。错误信封 {error, message}。",
+  "endpoints": {
+    "POST /v1/jobs/jd-match": {
+      "auth": "required",
+      "request": {
+        "jd_text": "string, min 20 chars（粘贴的 JD 原文，不要求库内存在）",
+        "resume_id": "string，必须可 parse::<i64>，失败 400 resume_id required"
+      },
+      "errors": {
+        "400": "resume_id required（非数字）",
+        "403": "forbidden 无权访问该简历（metadata.user_id 不符）",
+        "404": "not_found 简历不存在（id 不在或 doc_type != resume）",
+        "422": "unprocessable：jd_text < 20 字符 / 简历无正文 / 简历正文 < 20 字符",
+        "429": "quota_exceeded"
+      },
+      "response": {
+        "match_id": "string（documents.id，doc_type='jd_match' 落库可回看）",
+        "resume_id": "string",
+        "status": "pending",
+        "result": "ProvisionalResult —— 同步先按词面重合度返回，页面不用等 7B；后台 tokio::spawn 用本机 Ollama refine 写回同一行（provisional → false）"
+      },
+      "ProvisionalResult": {
+        "score": "0..1 词面基线（JD 词命中简历词比例，两位小数）",
+        "reasons": "string[]（命中的 JD 词，≤3）",
+        "gaps": "string[]（provisional 阶段恒空）",
+        "suggestions": "string[]"
+      },
+      "idempotency": "无（重复 POST 每次新建 jd_match 行、每次扣配额）"
+    },
+    "GET /v1/jobs/jd-match/:match_id": {
+      "auth": "required",
+      "request": { "match_id": "path i64" },
+      "errors": { "403": "forbidden", "404": "not_found 匹配记录不存在" },
+      "response": {
+        "match_id": "string",
+        "resume_id": "string",
+        "status": "pending（metadata.provisional==true）| partial（documents.status=='partial'）| processed",
+        "result": "refine 后为 {score:0..1, reasons[], gaps[], suggestions[]}（LLM 评语）；未 refine 时为 provisional 结果"
+      },
+      "polling": "前端轮询此端点直到 status != pending"
+    },
+    "POST /v1/jobs/jd-deep-match": {
+      "auth": "required",
+      "title": "「钱多事少离家近」深度匹配（QCC 二次匹配）",
+      "request": {
+        "match_id": "string，必须可 parse::<i64>（jd-match 落库的记录 id）",
+        "company_name": "string?（App 解析步骤用户确认过的公司名；缺失时 LLM 从 JD 兜底抽取）",
+        "resident_city": "string?（App 端常驻定位逆地理编码，手动兜底为用户输入）",
+        "resident_district": "string?"
+      },
+      "errors": {
+        "400": "match_id required",
+        "403": "forbidden 无权访问该匹配记录",
+        "404": "not_found 匹配记录不存在（非 jd_match 或 id 不在）",
+        "422": "unprocessable 匹配记录缺少 JD 原文",
+        "429": "quota_exceeded",
+        "502": "credit_service_unavailable / credit_service_error（looma host /v1/credit/check-company 不可用或语义化错误透传，含 consent_required）",
+        "500": "parse_failed（本地模型未就绪 / AI 返回非 JSON）"
+      },
+      "response": {
+        "match_id": "string",
+        "company_name": "string",
+        "deep_match": {
+          "company_name": "string",
+          "resident_city": "string",
+          "resident_district": "string",
+          "qcc": "QccCompact | null（公司名为空时跳过查询）",
+          "result": "DeepResult"
+        }
+      },
+      "QccCompact": {
+        "source": "string（qcc | llm 兜底）",
+        "company": { "name": "", "address": "", "registered_capital": "", "established_date": "", "status": "" },
+        "risk_count": "number"
+      },
+      "DeepResult": {
+        "money": "0..1，未知 -1（JD 薪资竞争力）",
+        "ease": "0..1，未知 -1（QCC 公司稳定度推断）",
+        "distance": "0..1，未知 -1（常驻地 vs 注册地址）",
+        "overall": "0..1",
+        "analysis": "string（2-3 句中文综合结论）",
+        "suggestions": "string[]（0-3 条）"
+      },
+      "side_effect": "结果追加写回 metadata.deep_match（可回看）；扣 JobMatch 日配额"
+    }
+  },
+  "llm_policy": "简历未脱敏 → 只打本机 Ollama（call_llm_unredacted，与 library_match 同策略）；深度匹配的 X1 打分走 call_llm"
+}
