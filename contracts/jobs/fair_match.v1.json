@@ -1,0 +1,84 @@
+{
+  "id": "jobs.fair_match.v1",
+  "title": "招聘会撮合推荐（全库漏斗式 ranked 匹配，looma-zervi SaaS）",
+  "notes": "真源在本文件。这是 saas_match.v1.json 全库模式（无 job_id/job_description）的规模化升级契约：招聘会场景下求职者上传一份简历，云端在数千岗位池中漏斗式撮合，返回 Top-N ranked 推荐并落报告供回顾。现状（2026-12-13）：run_job_match_pipeline 对每岗串行调一次 LLM（job_match_pipeline.py:298 循环、:99 _call_llm），全库 3418 岗 = 3418 次串行调用（单岗实测 2.8s，全库约 2.7 小时）不可行——本契约为目标态；落地前全库模式视为「不可用但可触发」，网关必须先加保护（见 safety）。鉴权：fair 模式 require_login + @require_consent('jobseeker_core')（与单岗模式 guest-anon 可用不同：撮合是高成本操作，不再匿名放行）。错误信封 {error, message}。",
+  "endpoints": {
+    "POST /v1/jobs/match (fair mode)": {
+      "mode": "无 job_id 且无 job_description 即进入 fair 模式（撮合）。与单岗模式同路径、按请求体分流，响应结构超集兼容。",
+      "auth": "required（fair 模式不再走 guest-anon；未登录 401 unauthorized）",
+      "consent": "jobseeker_core（403 consent_required）",
+      "request": {
+        "resume_id": "string（UUID，与 resume_text 二选一；归属校验同 saas_match.v1：id + doc_type=resume + metadata.user_id）",
+        "resume_text": "string（与 resume_id 二选一）",
+        "scene": "string?（'jobfair' 开启现场优先重排，需 JOBFAIR_ENABLED；不传不做重排）",
+        "city": "string?（L0 硬过滤：工作城市，空串=不过滤）",
+        "attendance": "string?（'online_offline' | 'online_only'；与招聘会岗位列表 attendance 筛选同语义）",
+        "top_n": "number?（1..20，默认 20；越界 400 bad_request）"
+      },
+      "funnel": {
+        "L0_hard_filter": "零 LLM：city/attendance/求职意向/经验/薪资区间硬过滤。3418 → 数百",
+        "L1_pre_rank": "零 LLM：技能词面重叠（word_overlap_score 已有雏形）或 embedding 近邻（岗位 ingest 预计算）。数百 → pre_ranked",
+        "L2_llm_score": "Tatha 多维打分仅对 top-K（K = llm_scored），批量 prompt（一次返回多岗 JSON 数组）或并发 worker，预算 ≤ 30s",
+        "L3_rank": "按 overall 降序取 Top-N；scene=jobfair 时叠加 _apply_jobfair_match_priority 现场重排（分数不动）"
+      },
+      "caps": {
+        "pre_ranked_max": "200（L1 输出上限）",
+        "llm_scored_max": "60（K 上限；漏斗前置是硬要求，禁止对全库逐岗串行 LLM）",
+        "top_n_max": "20"
+      },
+      "errors": {
+        "400": "resume_text required（两参全空）/ 简历内容为空 / top_n 越界 / no_jobs（L0 后空：matches=[], total_evaluated=0, funnel.hard_filtered=0；客户端可去掉 city 重试）",
+        "401": "unauthorized（fair 模式要求登录）",
+        "403": "consent_required（required_scope: jobseeker_core）",
+        "404": "简历不存在 / resume_id 非本用户归属",
+        "429": "quota_exceeded（带 upgrade 字段提示 boost）",
+        "500": "match_failed"
+      },
+      "quota": "consume_with_boost(RESOURCE_JOB_MATCH)，撮合与单岗同价 1 单位/次（LLM 只打 K≤60 个）；v1.1 可分层为独立资源（如 jobfair_match，5 单位/次）",
+      "response": {
+        "report_id": "string（match_reports.id，UUID；失败不落库则为 null）",
+        "matches": "FairMatchItem[]（≤ top_n，按 rank 升序）",
+        "total_evaluated": "number（== funnel.llm_scored，自洽性判据）",
+        "funnel": {
+          "hard_filtered": "number（L0 命中数）",
+          "pre_ranked": "number（L1 输出数，≤ 200）",
+          "llm_scored": "number（L2 实际 LLM 打分数，≤ 60；== total_evaluated）"
+        }
+      },
+      "FairMatchItem": {
+        "rank": "number（1..N 连续无空档，判据）",
+        "job_id": "string（库内岗位 id，必须能 GET /v1/jobs/<id>）",
+        "title": "库内 canonical title，禁止 LLM 改名",
+        "company": "库内 canonical company",
+        "location": "string",
+        "salary_range": "string",
+        "scores": "同 saas_match.v1 SaaSMatchItem.scores（overall 0..100、summary、fit_bullets、gap_analysis、missing_skills、improvement_plan）",
+        "fit_bullets": "string[]（顶层冗余副本）",
+        "gap_analysis": "GapItem[]（顶层冗余副本）",
+        "improvement_plan": "string（顶层冗余副本）"
+      },
+      "persistence": {
+        "write": "落 match_reports（metadata.report_type='fair_match'，resume_id、funnel、scene 快照）+ match_report_items（rank_order=rank，连续无空档）",
+        "read_back": "GET /v1/match-reports/<report_id>（require_auth + 归属校验，既有端点）；列表 GET /v1/match-reports?page=&page_size=",
+        "side_effect": "timeline record_match_scan（report_id、total_jobs=total_evaluated）+ _record_match_trust；AuditLogger report_generate"
+      },
+      "idempotency": "无（重复 POST 每次新建报告、每次扣配额）",
+      "async_v1_1_roadmap": "若 K 放大导致同步 >30s：202 + {report_id, status:'processing'} + 轮询 GET /v1/match-reports/<report_id>（status 字段已存在于 match_reports 表）。v1 冻结同步语义。"
+    }
+  },
+  "terminal_consumption": {
+    "harmonyos": "招聘会首页「智能撮合」入口：选简历（/v1/resume/list 云端 id）→ POST fair 模式 → Top-N 卡片流（rank/分数/亮点/城市/薪资/企业）→ 点卡进岗位详情 → 收藏/预约/投递走既有单端写链路；报告进「我的-报告」可回顾",
+    "miniprogram": "同入口同消费（两道门协议：各自上设备数请求，SaaS 裁决响应）",
+    "zervi_rust": "暂不对齐（C9 标注 SaaS-only）；终端机本地撮合由 C1 词面匹配承担，不跨后端对拍分数"
+  },
+  "acceptance_judgements": [
+    "rank 1..N 连续无空档（match_report_items.rank_order 同判）",
+    "total_evaluated == funnel.llm_scored ≤ 60，funnel.hard_filtered ≥ funnel.pre_ranked ≥ llm_scored 单调不增",
+    "每个 match.job_id 可 GET /v1/jobs/<id> 解析",
+    "report_id 可 GET /v1/match-reports/<report_id> 回读且 items 数 == matches 数",
+    "未登录 401、未同意 403 consent_required、超量 429 quota_exceeded 信封沿用",
+    "重复 POST：新 report_id、already_exists 不适用（无幂等）",
+    "quota 扣减 1 单位/次（quota_records 可核对）"
+  ],
+  "safety": "落地前现网全库模式禁止触发：run_job_match_pipeline 无漏斗直接逐岗 LLM（3418 次串行 ≈2.7 小时）。合入顺序 = 先网关保护（无 job 目标且未带 fair 契约参数 → 400 no_target 或强制 top_n 窗口），再切漏斗管道。禁止对本契约未实现状态发全库实测请求。"
+}
