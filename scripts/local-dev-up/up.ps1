@@ -17,7 +17,12 @@ New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
 
 function Kill-Port([int]$Port) {
   Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue |
-    ForEach-Object { taskkill /F /PID $_.OwningProcess 2>$null | Out-Null }
+    ForEach-Object {
+      # 幽灵套接字：OwningProcess 指向已退出的进程时 taskkill 报错并因 Stop 中断整个脚本。
+      if (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue) {
+        taskkill /F /PID $_.OwningProcess 2>$null | Out-Null
+      }
+    }
 }
 
 function Load-DotEnv([string]$Path) {
