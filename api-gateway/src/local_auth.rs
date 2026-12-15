@@ -122,6 +122,18 @@ pub(crate) fn dev_auth_enabled() -> bool {
     )
 }
 
+/// 本地 game/referral 模块独立开关：dev_auth 开着且未显式关闭
+/// （`ZERVI_DEV_LOCAL_GAME=0`）时启用。looma Flask（:5200）在跑时置 0，
+/// 让整条星舰链（profile/sync/mission/fleet/match/narrative/referral）
+/// 归一到 looma.db——否则画像写在本地 PG、匹配读 looma.db，跨库劈裂。
+pub(crate) fn dev_local_game_enabled() -> bool {
+    dev_auth_enabled()
+        && !matches!(
+            std::env::var("ZERVI_DEV_LOCAL_GAME").ok().as_deref(),
+            Some("0") | Some("false") | Some("FALSE")
+        )
+}
+
 pub(crate) fn err(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     (
         status,

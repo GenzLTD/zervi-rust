@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 
-use crate::local_auth::{bearer_sub, db_or_503, dev_auth_enabled, err};
+use crate::local_auth::{bearer_sub, db_or_503, dev_local_game_enabled, err};
 use crate::AppState;
 
 const PROFILE_SHARE: &str = "profile_share";
@@ -28,7 +28,7 @@ struct CreateBody {
 }
 
 pub async fn create(State(state): State<AppState>, req: Request) -> Response {
-    if !dev_auth_enabled() {
+    if !dev_local_game_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
     let (parts, body) = req.into_parts();
@@ -124,7 +124,7 @@ pub async fn profile_view(
     Path(code): Path<String>,
     req: Request,
 ) -> Response {
-    if !dev_auth_enabled() {
+    if !dev_local_game_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
     let code = code.trim().to_uppercase();
