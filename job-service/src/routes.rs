@@ -1,6 +1,9 @@
 //! `/v1/jobs/*`（9）与 `/v1/job-posts*`（5）。B 轨 job_posts 不收口。
 //! `GET /v1/job-posts/:id/matches` 是关键词计分，不进 LLM。
-//! `POST /v1/jobs/match` 对库内职位检索；理由可走 X1，对不上 job_id 的项丢弃。
+//! `POST /v1/jobs/match` 双形态：`resume_text` 走库内职位检索（理由可走 X1，
+//! 对不上 job_id 的项丢弃）；`{resume_id, job_description}` 走单岗对标（106 契约，
+//! iOS `matchResumeToJob` 与鸿蒙 `JdMatchPage` 同形，读 `matches[0].scores`，
+//! 同步等本机模型，结果落库 doc_type='jd_match'）。
 //! `POST /v1/jobs/jd-match` 粘贴 JD ↔ 指定简历的适配度分析（简历取自 documents 并校验归属，
 //! 先按原文重合度立即返回，未脱敏文本再由本机 Ollama 后台补全，结果落库 doc_type='jd_match'）。
 //! `POST /v1/jobs/parse` 用原文摘出职位要点，不等模型。
@@ -159,6 +162,22 @@ async fn upload_job(State(state): State<AppState>, headers: HeaderMap) -> Respon
 struct MatchBody {
     #[serde(default)]
     resume_text: String,
+    /// 106 单岗对标契约（iOS `APIClient.matchResumeToJob` / 鸿蒙 `JdMatchPage` 同形）：
+    /// `{resume_id, job_description}` → 读 `matches[0].scores`，云端 looma 没有
+    /// jd-match 端点。有 `job_description` 即走单岗对标，与库内检索互斥分发。
+    #[serde(default)]
+    resume_id: String,
+    #[serde(default)]
+    job_description: String,
+    /// 106 回显字段：本地接受并存档进匹配记录，不参与打分。
+    #[serde(default)]
+    job_title: String,
+    #[serde(default)]
+    job_company: String,
+    #[serde(default)]
+    job_location: String,
+    #[serde(default)]
+    job_salary_range: String,
 }
 
 async fn match_jobs(
@@ -166,6 +185,10 @@ async fn match_jobs(
     headers: HeaderMap,
     Json(body): Json<MatchBody>,
 ) -> Response {
+    // 单岗对标：两端 App 都打 /v1/jobs/match，与库内检索（resume_text）按载荷分发。
+    if !body.job_description.trim().is_empty() {
+        return single_job_match(&state, &headers, &body).await;
+    }
     let principal = match auth(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
         Err(r) => return r,
@@ -183,6 +206,297 @@ async fn match_jobs(
     match library_match_payload(&state, body.resume_text.trim()).await {
         Ok(payload) => Json(payload).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    }
+}
+
+/// `POST /v1/jobs/match` 单岗对标（106 契约）。
+///
+/// 与 `/v1/jobs/jd-match` 同能力，但两端 App 都打在 `/v1/jobs/match` 且拿这一发
+/// 响应直接渲染、不轮询 pending 写回（iOS `JdMatchView.applyMatch` 读
+/// `matches[0].scores`；鸿蒙 `JdMatchPage` 把 `scores.overall` 直接按 0-100 取整）。
+/// 因此本路径同步等本机模型，45 秒上限护住端上超时；超时/失败回落词面重合度
+/// （provisional）并转后台精修。扣 JobMatch 日配额；结果落库 doc_type='jd_match'。
+async fn single_job_match(state: &AppState, headers: &HeaderMap, body: &MatchBody) -> Response {
+    let principal = match auth(state, headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let jd_text = body.job_description.trim();
+    if jd_text.len() < 20 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "jd 内容不足以计算匹配",
+        );
+    }
+    let resume_id = match body.resume_id.trim().parse::<i64>() {
+        Ok(id) => id,
+        Err(_) => {
+            return fail(StatusCode::BAD_REQUEST, "bad_request", "resume_id required");
+        }
+    };
+    let Some(resume) = documents::Entity::find_by_id(resume_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在");
+    };
+    if resume.doc_type != "resume" {
+        return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在");
+    }
+    let meta = resume
+        .metadata
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({}));
+    if meta.get("user_id").and_then(|v| v.as_str()) != Some(principal.user_id.as_str()) {
+        return fail(StatusCode::FORBIDDEN, "forbidden", "无权访问该简历");
+    }
+    let Some(resume_text) = meta.get("markdown").and_then(|v| v.as_str()) else {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "简历无正文内容",
+        );
+    };
+    if resume_text.trim().len() < 20 {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "简历内容不足以计算匹配",
+        );
+    }
+    if let Err(r) = consume_daily(state, &principal, Resource::JobMatch).await {
+        return r;
+    }
+    let provisional = provisional_match_scores(jd_text, resume_text);
+    // 同步等本机模型（两端 App 拿这一发渲染，不轮询）；45 秒上限护住端上超时。
+    let refined = tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        common::looma::call_llm_unredacted(
+            &state.settings,
+            &match_scores_prompt(jd_text, resume_text),
+            0.2,
+        ),
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|raw| json_block(&raw))
+    .map(|model| match_scores_result(model, &provisional));
+    let (result, status, is_provisional) = match refined {
+        Some(r) => (r, "processed", false),
+        None => (provisional, "pending", true),
+    };
+    let title: String = if !body.job_title.trim().is_empty() {
+        body.job_title.trim().chars().take(60).collect()
+    } else {
+        jd_text
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .map(|l| l.trim().chars().take(60).collect())
+            .unwrap_or_else(|| "JD 匹配记录".into())
+    };
+    let stored_jd: String = jd_text.chars().take(8000).collect();
+    let rec_meta = json!({
+        "user_id": principal.user_id,
+        "resume_id": resume.id.to_string(),
+        "jd_text": stored_jd.clone(),
+        "result": result.clone(),
+        "provisional": is_provisional,
+        "job_title": body.job_title.trim(),
+        "job_company": body.job_company.trim(),
+        "job_location": body.job_location.trim(),
+        "job_salary_range": body.job_salary_range.trim(),
+    });
+    let inserted = documents::ActiveModel {
+        id: sea_orm::ActiveValue::NotSet,
+        title: Set(title),
+        file_path: Set(format!(
+            "jd-match/{}/{}",
+            principal.user_id,
+            uuid::Uuid::new_v4().simple()
+        )),
+        doc_type: Set("jd_match".into()),
+        file_size: Set(Some(jd_text.len() as i32)),
+        metadata: Set(Some(rec_meta.to_string())),
+        status: Set(Some(status.into())),
+        chunk_count: Set(None),
+        created_at: Set(now_tz()),
+        processed_at: Set(if is_provisional {
+            None
+        } else {
+            Some(now_tz())
+        }),
+    }
+    .insert(&state.db)
+    .await;
+    match inserted {
+        Ok(row) => {
+            if is_provisional {
+                let state_bg = state.clone();
+                let match_id = row.id;
+                let jd_bg = stored_jd.clone();
+                let resume_bg = resume_text.to_string();
+                tokio::spawn(async move {
+                    refine_match_scores(&state_bg, match_id, &jd_bg, &resume_bg).await;
+                });
+            }
+            Json(json!({
+                "match_id": row.id.to_string(),
+                "resume_id": resume.id.to_string(),
+                "status": status,
+                "matches": [
+                    {
+                        "scores": {
+                            "overall": result["overall"].clone(),
+                            "summary": result["summary"].clone(),
+                            "fit_bullets": result["fit_bullets"].clone(),
+                            "gap_analysis": result["gap_analysis"].clone(),
+                            "improvement_plan": result["improvement_plan"].clone(),
+                        },
+                        "score": result["score"].clone(),
+                        "reason": result["summary"].clone(),
+                        "fit_bullets": result["fit_bullets"].clone(),
+                        "gap_analysis": result["gap_analysis"].clone(),
+                        "improvement_plan": result["improvement_plan"].clone(),
+                    }
+                ],
+            }))
+            .into_response()
+        }
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            format!("匹配结果入库失败: {e}"),
+        ),
+    }
+}
+
+/// 单岗对标的模型提示词：直接产出两端 App 读的 scores 契约。
+/// `overall` 为 0-100 整数（鸿蒙 `JdMatchPage` 直接 `Math.round(overall)`）；
+/// `gap_analysis` 元素为 `{skill, gap, suggestion}`（两端都按对象读）。
+fn match_scores_prompt(jd: &str, resume: &str) -> String {
+    format!(
+        "你是招聘匹配引擎。评估求职者简历与目标职位 JD 的适配度。\n\
+         严格要求：\n\
+         1. 只输出一个 JSON 对象，不要任何解释文字，不要 markdown 代码块标记\n\
+         2. 必须使用下列英文键名，不得改名，不得翻译成中文\n\
+         3. overall 为 0 到 100 的整数；fit_bullets 是简历与 JD 的匹配亮点，每条一句话；\n\
+         gap_analysis 是差距清单，每项含 skill（差距维度）、gap（差距描述）、\n\
+         suggestion（补齐建议），各为一句中文；improvement_plan 是给求职者的行动建议，\n\
+         多条建议用换行分隔；summary 是一句话总评\n\n\
+         输出结构：\n\
+         {{\"overall\":0,\"summary\":\"\",\"fit_bullets\":[\"\"],\"gap_analysis\":[{{\"skill\":\"\",\"gap\":\"\",\"suggestion\":\"\"}}],\"improvement_plan\":\"\"}}\n\n\
+         目标职位 JD：\n{jd}\n\n求职者简历：\n{resume}",
+        jd = jd.chars().take(4000).collect::<String>(),
+        resume = resume.chars().take(4000).collect::<String>(),
+    )
+}
+
+/// 不等模型的词面重合度结果，键名对齐两端 App 的 scores 契约（overall 0-100），
+/// 并附旧键（score/reasons/gaps/suggestions）兼容 jd_match_get 的既有读者。
+fn provisional_match_scores(jd: &str, resume: &str) -> Value {
+    let base = provisional_match(jd, resume);
+    let score01 = base["score"].as_f64().unwrap_or(0.0);
+    json!({
+        "overall": (score01 * 100.0).round(),
+        "summary": "",
+        "fit_bullets": base["reasons"].clone(),
+        "gap_analysis": [],
+        "improvement_plan": "",
+        "score": score01,
+        "reasons": base["reasons"].clone(),
+        "gaps": base["gaps"].clone(),
+        "suggestions": base["suggestions"].clone(),
+    })
+}
+
+/// 把模型输出归一到两端 App 的 scores 契约；字段缺失时回落 provisional。
+fn match_scores_result(model: Value, provisional: &Value) -> Value {
+    let fallback = |key: &str| provisional.get(key).cloned().unwrap_or(Value::Null);
+    let overall = model
+        .get("overall")
+        .and_then(|v| v.as_f64())
+        .map(|v| v.clamp(0.0, 100.0))
+        .unwrap_or_else(|| fallback("overall").as_f64().unwrap_or(0.0));
+    let bullets = match model.get("fit_bullets").and_then(|v| v.as_array()) {
+        Some(list) if !list.is_empty() => list.clone(),
+        _ => fallback("fit_bullets").as_array().cloned().unwrap_or_default(),
+    };
+    let gaps = match model.get("gap_analysis").and_then(|v| v.as_array()) {
+        Some(list) if !list.is_empty() => list.clone(),
+        _ => fallback("gap_analysis").as_array().cloned().unwrap_or_default(),
+    };
+    let plan = match model.get("improvement_plan").and_then(|v| v.as_str()) {
+        Some(text) if !text.trim().is_empty() => text.trim().to_string(),
+        _ => fallback("improvement_plan").as_str().unwrap_or("").to_string(),
+    };
+    let summary = match model.get("summary").and_then(|v| v.as_str()) {
+        Some(text) if !text.trim().is_empty() => text.trim().to_string(),
+        _ => fallback("summary").as_str().unwrap_or("").to_string(),
+    };
+    let suggestions: Vec<String> = plan
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.to_string())
+        .collect();
+    json!({
+        "overall": overall,
+        "summary": summary,
+        "fit_bullets": bullets.clone(),
+        "gap_analysis": gaps.clone(),
+        "improvement_plan": plan,
+        "score": overall.round() / 100.0,
+        "reasons": bullets,
+        "gaps": gaps,
+        "suggestions": suggestions,
+    })
+}
+
+/// 后台精修（同步等模型超时/失败时的兜底）：把 scores 契约结果写回匹配记录。
+async fn refine_match_scores(state: &AppState, match_id: i64, jd: &str, resume: &str) {
+    let refined = common::looma::call_llm_unredacted(
+        &state.settings,
+        &match_scores_prompt(jd, resume),
+        0.2,
+    )
+    .await
+    .and_then(|raw| json_block(&raw));
+    let Some(row) = documents::Entity::find_by_id(match_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+    else {
+        return;
+    };
+    let mut meta = row
+        .metadata
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({}));
+    if !meta.is_object() {
+        meta = json!({});
+    }
+    let provisional = meta.get("result").cloned().unwrap_or_else(|| json!({}));
+    let (result, status) = match refined {
+        Some(model) => (match_scores_result(model, &provisional), "processed"),
+        None => (provisional, "partial"),
+    };
+    meta["result"] = result;
+    meta["provisional"] = json!(status != "processed");
+    let mut active: documents::ActiveModel = row.into();
+    active.metadata = Set(Some(meta.to_string()));
+    active.status = Set(Some(status.into()));
+    if status == "processed" {
+        active.processed_at = Set(Some(now_tz()));
+    }
+    if let Err(err) = active.update(&state.db).await {
+        tracing::warn!("match 写回失败 id={match_id}: {err}");
     }
 }
 
