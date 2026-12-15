@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 
-use crate::local_auth::{bearer_sub, db_or_503, dev_auth_enabled, err};
+use crate::local_auth::{bearer_sub, db_or_503, dev_local_game_enabled, err};
 use crate::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -29,7 +29,7 @@ pub struct SyncBody {
 }
 
 pub async fn profile(State(state): State<AppState>, req: Request) -> Response {
-    if !dev_auth_enabled() {
+    if !dev_local_game_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
     let headers = req.headers().clone();
@@ -55,7 +55,7 @@ pub async fn sync(
     State(state): State<AppState>,
     req: Request,
 ) -> Response {
-    if !dev_auth_enabled() {
+    if !dev_local_game_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
     let (parts, body) = req.into_parts();
@@ -132,7 +132,7 @@ pub async fn mission_complete(
     State(state): State<AppState>,
     req: Request,
 ) -> Response {
-    if !dev_auth_enabled() {
+    if !dev_local_game_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
     let (parts, body) = req.into_parts();
