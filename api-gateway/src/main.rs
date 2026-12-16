@@ -315,8 +315,12 @@ async fn main() -> anyhow::Result<()> {
 
     let app = app();
 
-    // 启动服务器（用户指定 3333 端口）
-    let addr = SocketAddr::from(([0, 0, 0, 0], 3333));
+    // 启动服务器（默认 3333；GATEWAY_PORT 可覆盖，Windows 保留端口冲突时用）
+    let port: u16 = std::env::var("GATEWAY_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3333);
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
     info!("✅ API Gateway listening on http://{}", addr);
     info!("📍 Consul: http://localhost:8500");
     info!("🔍 Routes (looma /v1/* contract, 35 endpoints + gateway-owned):");
