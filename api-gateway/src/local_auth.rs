@@ -260,10 +260,12 @@ impl UserRow {
         UserInfo {
             id: self.id.clone(),
             email: self.email.clone(),
-            name: if self.name.is_empty() {
-                self.email.split('@').next().unwrap_or("用户").to_string()
-            } else {
+            name: if !self.name.is_empty() {
                 self.name.clone()
+            } else if let Some(local) = self.email.split('@').next().filter(|s| !s.is_empty()) {
+                local.to_string()
+            } else {
+                "微信用户".into()
             },
             tier: if self.tier.is_empty() {
                 "free".into()
@@ -498,6 +500,152 @@ pub async fn login(State(state): State<AppState>, Json(req): Json<LoginRequest>)
         Ok(resp) => Json(resp).into_response(),
         Err(resp) => resp,
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WechatRequest {
+    #[serde(default)]
+    pub code: String,
+}
+
+/// POST /v1/auth/wechat —— 小程序 `wx.login` code 换 looma JWT。
+///
+/// 配了 `WECHAT_APPID` + `WECHAT_APP_SECRET` 且 `WECHAT_DEV_MODE` 未打开时，
+/// 向微信 `jscode2session` 换 openid。否则把 code 当成开发态 openid（`dev_` 前缀），
+/// 三端不连微信服务器也能登录。认人走 `users.wechat_openid`。
+pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest>) -> Response {
+    if !dev_auth_enabled() {
+        return disabled();
+    }
+    let db = match db_or_503(&state) {
+        Ok(db) => db,
+        Err(resp) => return resp,
+    };
+    let code = req.code.trim();
+    if code.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "bad_request", "wx.login code required");
+    }
+    let openid = match resolve_openid(code).await {
+        Ok(openid) => openid,
+        Err(message) => return err(StatusCode::BAD_REQUEST, "wechat_error", message),
+    };
+    let existing = match find_by_openid(&db, &openid).await {
+        Ok(row) => row,
+        Err(e) => {
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                format!("查询用户失败：{e}"),
+            )
+        }
+    };
+    let user = if let Some(row) = existing {
+        row.info()
+    } else {
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = "微信用户".to_string();
+        let insert = sqlx::query(
+            "INSERT INTO users \
+             (id, wechat_openid, name, tier, role, is_early_adopter, created_at, updated_at) \
+             VALUES ($1, $2, $3, 'free', 'user', 1, now(), now())",
+        )
+        .bind(&id)
+        .bind(&openid)
+        .bind(&name)
+        .execute(&db)
+        .await;
+        if let Err(e) = insert {
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                format!("创建用户失败：{e}"),
+            );
+        }
+        let identity_id = uuid::Uuid::new_v4().to_string();
+        let _ = sqlx::query(
+            "INSERT INTO user_identities (id, user_id, provider, provider_uid, created_at) \
+             VALUES ($1, $2, 'wechat', $3, now())",
+        )
+        .bind(&identity_id)
+        .bind(&id)
+        .bind(&openid)
+        .execute(&db)
+        .await;
+        UserInfo {
+            id,
+            email: String::new(),
+            name,
+            tier: "free".into(),
+            role: "user".into(),
+        }
+    };
+    info!("✅ [dev-auth] 微信登录：{} ({})", openid, user.id);
+    match AuthResponse::mint(&user) {
+        Ok(resp) => Json(resp).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn find_by_openid(db: &PgPool, openid: &str) -> Result<Option<UserRow>, sqlx::Error> {
+    let sql = format!("SELECT {SELECT_COLUMNS} FROM users WHERE wechat_openid = $1 LIMIT 1");
+    let row = sqlx::query(&sql).bind(openid).fetch_optional(db).await?;
+    Ok(row.map(|r| UserRow {
+        id: text(&r, "id"),
+        email: text(&r, "email"),
+        name: text(&r, "name"),
+        tier: text(&r, "tier"),
+        role: text(&r, "role"),
+        password_hash: r.try_get::<Option<String>, _>("password_hash").ok().flatten(),
+    }))
+}
+
+fn wechat_dev_mode() -> bool {
+    match std::env::var("WECHAT_DEV_MODE").ok().as_deref() {
+        Some("1") | Some("true") | Some("TRUE") => true,
+        _ => {
+            let appid = std::env::var("WECHAT_APPID").unwrap_or_default();
+            let secret = std::env::var("WECHAT_APP_SECRET").unwrap_or_default();
+            appid.trim().is_empty() || secret.trim().is_empty()
+        }
+    }
+}
+
+async fn resolve_openid(code: &str) -> Result<String, String> {
+    if wechat_dev_mode() {
+        let prefix: String = code.chars().take(20).collect();
+        return Ok(format!("dev_{prefix}"));
+    }
+    let appid = std::env::var("WECHAT_APPID").unwrap_or_default();
+    let secret = std::env::var("WECHAT_APP_SECRET").unwrap_or_default();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get("https://api.weixin.qq.com/sns/jscode2session")
+        .query(&[
+            ("appid", appid.as_str()),
+            ("secret", secret.as_str()),
+            ("js_code", code),
+            ("grant_type", "authorization_code"),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("微信接口不可达：{e}"))?;
+    let data: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let errcode = data.get("errcode").and_then(|v| v.as_i64()).unwrap_or(0);
+    if errcode != 0 {
+        let errmsg = data
+            .get("errmsg")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown");
+        return Err(format!("WeChat code2session error: {errmsg}"));
+    }
+    data.get("openid")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "WeChat code2session: no openid in response".into())
 }
 
 /// GET /v1/auth/me —— 用当前 token 换取账号信息（客户端冷启动校验登录态）

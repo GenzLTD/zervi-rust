@@ -40,6 +40,25 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/recommend", get(recommend_jobs))
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/:job_id", get(job_detail))
+        .route("/v1/companies", get(crate::jobfair::list_companies))
+        .route(
+            "/v1/companies/:company_id/jobs",
+            get(crate::jobfair::company_jobs),
+        )
+        .route(
+            "/v1/favorites",
+            axum::routing::post(crate::jobfair::toggle_favorite).get(crate::jobfair::list_favorites),
+        )
+        .route("/v1/appointments/sessions", get(crate::jobfair::list_sessions))
+        .route("/v1/appointments/mine", get(crate::jobfair::my_appointments))
+        .route(
+            "/v1/appointments",
+            axum::routing::post(crate::jobfair::book_appointment),
+        )
+        .route("/v1/resume/online", get(crate::jobfair::get_online_resume).put(crate::jobfair::put_online_resume))
+        .route("/v1/resume/score", axum::routing::post(crate::jobfair::score_resume))
+        .route("/v1/feedback", axum::routing::post(crate::jobfair::submit_feedback))
+        .route("/v1/service-records", get(crate::jobfair::list_service_records))
         .route("/v1/job-posts", axum::routing::post(create_post).get(list_posts))
         .route(
             "/v1/job-posts/:post_id",

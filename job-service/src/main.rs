@@ -1,3 +1,4 @@
+mod jobfair;
 mod library_match;
 mod routes;
 
@@ -14,6 +15,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
     dotenvy::dotenv().ok();
     let state = AppState::connect().await?;
+    jobfair::ensure_schema(&state).await?;
     let port: u16 = std::env::var("JOB_PORT")
         .ok()
         .and_then(|p| p.parse().ok())

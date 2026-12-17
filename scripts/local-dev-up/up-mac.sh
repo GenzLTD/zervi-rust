@@ -78,6 +78,10 @@ if ! db_exists resume_blacklist; then
   echo "[pg] apply resume_blacklist_v0.1.sql"
   "$PSQL" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$ROOT/shared/resume_blacklist_v0.1.sql"
 fi
+if ! db_exists companies; then
+  echo "[pg] apply jobfair_v1.sql"
+  "$PSQL" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$ROOT/shared/jobfair_v1.sql"
+fi
 
 kill_port() {
   local port="$1"
@@ -134,6 +138,7 @@ JOB_PID=$!
 echo "[gateway] :3333"
 (
   cd "$ROOT"
+  export ZERVI_DEV_AUTH="${ZERVI_DEV_AUTH:-1}"
   exec ./target/debug/api-gateway
 ) >"$LOG/api-gateway.log" 2>&1 &
 GW_PID=$!

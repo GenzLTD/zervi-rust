@@ -7,9 +7,12 @@
         │
         ▼
  api-gateway :3333
-   ├─ /v1/resume/*     → resume-service :3003
-   ├─ /v1/jobs/*       → job-service :3004（list/search 查库；match 为 LLM 即席）
-   ├─ /v1/auth/register|login|me → local_auth（ZERVI_DEV_AUTH=1）
+   ├─ /v1/resume/*     → resume-service :3003（online/score 除外，见下）
+   ├─ /v1/jobs/*       → job-service :3004
+   ├─ /v1/companies /appointments /favorites /feedback /service-records
+   │  /v1/resume/online|score → job-service（同一份 Postgres）
+   ├─ /v1/ask          → 网关自己答（Ollama 或底座简答）
+   ├─ /v1/auth/register|login|me|wechat → local_auth（ZERVI_DEV_AUTH=1）
    └─ 其余 fallback    → legacy stub v2 :5200
                             └─ consent / wechat(looma JWT) 落盘
  pg :55433 / genzltd_sim   （仅 Windows 临时库；Mac 用本机 :5432/genzltd）

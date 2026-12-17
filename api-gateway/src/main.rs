@@ -12,6 +12,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{error, info, warn};
 
+mod ask;
 mod consent;
 mod game_profile;
 mod local_auth;
@@ -111,18 +112,9 @@ fn app() -> Router {
     let router = Router::new()
         // ── 网关自有端点 ────────────────────────────────────────────────
         .route("/health", axum::routing::get(health_check))
-        // ── /v1/ask 归属（2026-11-14 改判）───────────────────────────────
-        // 原先在此特判到 Tatha :8010（GFCC ask 单入口）。实测四端契约是 3:1 ——
-        // 小程序 `shared-core/types/chat.ts`、iOS `APIClient.swift:333`、
-        // `PlanetX-harmony-deveco/.../AiChatPage.ets:31` 都发 `{query, session_history}`
-        // 读 `answer/sources`；只有 `PlanetX-harmony` 主克隆发 `{message}` 读
-        // `{intent, result.message}`。Tatha 的 `/v1/ask`（`src/tatha/api/schemas.py:13`）
-        // 只认 `message`、返回里**没有 answer 字段**，与多数端相反；且其 `.env` 三个
-        // LLM key 全空。真实现客户端契约的是 looma :5200
-        // （`backend/src/api/routes/ask_routes.py:123`，query → answer，DeepSeek 已配）。
-        // ⇒ 取消特判，`/v1/ask` 走链尾 fallback 到 :5200。
-        // Tatha 侧仅保留 /v1/mbti（无鉴权、无配额、纯分析器）与 /v1/auth/verify。
-        // .route("/v1/ask", post(tatha::ask))
+        // 三端问答由本网关回答：`{query|message}` → `{answer, sources}`。
+        // 本机 Ollama 在则用它，否则返回底座上的简短说明。不再转发到 looma / Tatha。
+        .route("/v1/ask", post(ask::ask))
         // MBTI 短路径：不鉴权，原样转到 Tatha POST /v1/mbti（分析器 + 职业表）
         .route("/v1/mbti", post(tatha::mbti))
         // 量子认证兼容端点：Tatha 的 QUANTUM_AUTH_URL 指向此处
@@ -152,6 +144,9 @@ fn app() -> Router {
         .route("/v1/resume/list", any(route_to_resume_service))
         .route("/v1/resume/templates", any(route_to_resume_service))
         .route("/v1/resume/analysis", any(route_to_resume_service))
+        // 招聘会在线简历 / 评分在 job-service（同一份 Postgres），必须先于 :resume_id。
+        .route("/v1/resume/online", any(route_to_job_service))
+        .route("/v1/resume/score", any(route_to_job_service))
         // 屏蔽企业三条：GET/POST 同段 + DELETE 子段（:item_id 与 :resume_id 不同层级，不冲突）
         .route("/v1/resume/blacklist", any(route_to_resume_service))
         .route("/v1/resume/blacklist/:item_id", any(route_to_resume_service))
@@ -178,6 +173,16 @@ fn app() -> Router {
         .route("/v1/jobs/seed-demo", any(route_to_job_service))
         .route("/v1/jobs/recommend", any(route_to_job_service))
         .route("/v1/jobs/:job_id", any(route_to_job_service))
+
+        // 招聘会求职者面（企业 / 预约 / 收藏 / 反馈 / 服务记录）→ job-service。
+        .route("/v1/companies", any(route_to_job_service))
+        .route("/v1/companies/:company_id/jobs", any(route_to_job_service))
+        .route("/v1/appointments/sessions", any(route_to_job_service))
+        .route("/v1/appointments/mine", any(route_to_job_service))
+        .route("/v1/appointments", any(route_to_job_service))
+        .route("/v1/favorites", any(route_to_job_service))
+        .route("/v1/feedback", any(route_to_job_service))
+        .route("/v1/service-records", any(route_to_job_service))
 
         // ── job-service · /v1/job-posts (5) ──  双轨 B 轨入口
         .route("/v1/job-posts", any(route_to_job_service))
@@ -286,6 +291,7 @@ fn app() -> Router {
             //（字段对齐 looma 233e2ca）。dev-auth 关闭时不注册这条，
             // 仍落 fallback → :5200 真账号面，与上面三条同口径。
             .route("/v1/auth/profile", get(local_auth::me))
+            .route("/v1/auth/wechat", post(local_auth::wechat))
     } else {
         router
     };
@@ -310,7 +316,7 @@ async fn main() -> anyhow::Result<()> {
         std::env::var("ZERVI_DEV_AUTH").ok().as_deref(),
         Some("1") | Some("true") | Some("TRUE")
     ) {
-        info!("🔑 本地开发账号体系已启用：/v1/auth/register|login|me、game profile、profile_share（生产请用 Supabase Auth）");
+        info!("🔑 本地开发账号体系已启用：/v1/auth/register|login|me|wechat、game profile、profile_share（生产请用 Supabase Auth）");
     }
 
     let app = app();
@@ -325,7 +331,7 @@ async fn main() -> anyhow::Result<()> {
     info!("📍 Consul: http://localhost:8500");
     info!("🔍 Routes (looma /v1/* contract, 35 endpoints + gateway-owned):");
     info!("   - /health                    -> Health check");
-    info!("   - /v1/ask                    -> tatha (Python brain, gated)");
+    info!("   - /v1/ask                    -> gateway local career answer");
     info!("   - /v1/mbti                   -> tatha (analyzer + career table, open)");
     info!("   - /v1/auth/verify            -> token introspection for tatha");
     info!("   - /v1/auth/register|login|me -> local dev auth (ZERVI_DEV_AUTH=1)");
@@ -780,23 +786,6 @@ mod tests {
         .unwrap()
     }
 
-    fn hs_token_with_role(sub: &str, role: &str) -> String {
-        let now = now_secs();
-        let claims = json!({
-            "sub": sub,
-            "role": role,
-            "aud": "authenticated",
-            "iat": now,
-            "exp": now + 3600,
-        });
-        encode(
-            &Header::new(Algorithm::HS256),
-            &claims,
-            &EncodingKey::from_secret(HS_SECRET.as_bytes()),
-        )
-        .unwrap()
-    }
-
     /// 造 ES256 token（带 kid ⇒ 走 JWKS 轨）。
     fn es_token(sub: &str, aud: &str, kid: Option<&str>) -> String {
         let now = now_secs();
@@ -920,233 +909,56 @@ mod tests {
         assert_eq!(body.get("has_auth").and_then(|v| v.as_bool()), Some(false));
     }
 
-    /// D2：无 email ⇒ **不注入** `X-User-Email-Hash`（小程序-only 用户）。
+    /// 问答由网关自己回答，不转发到 Tatha / looma。
     #[tokio::test]
-    async fn ask_without_email_omits_email_hash() {
+    async fn ask_returns_answer_without_upstream() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
-        std::env::remove_var("GATEWAY_JWKS_URL");
-
-        let upstream = spawn(echo_router()).await;
-        std::env::set_var("TATHA_BASE_URL", &upstream);
-        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-test");
-
+        std::env::remove_var("TATHA_BASE_URL");
+        std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let gw = spawn(app()).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!("Bearer {}", hs_token("s1", None, Some("pro"), 3600)),
-            )
-            .body("{}")
+            .json(&json!({"query": "怎么准备简历"}))
             .send()
             .await
             .unwrap()
             .json()
             .await
             .unwrap();
-
-        assert!(body.get("x-user-id").is_some(), "稳定主键必有");
-        assert_eq!(body.get("x-user-tier").and_then(|v| v.as_str()), Some("pro"));
-        assert!(body.get("x-user-email-hash").is_none(), "无 email 时不得注入");
-        assert_eq!(
-            body.get("x-actor-sub").and_then(|v| v.as_str()),
-            Some("s1"),
-            "X-Actor-Sub 必须是原始 sub"
-        );
-        let uid = body.get("x-user-id").and_then(|v| v.as_str()).unwrap_or("");
-        assert_ne!(uid, "s1", "X-User-Id 仍是 sha256(sub)，不改成原始 sub");
-        assert_eq!(uid.len(), 64);
+        let answer = body.get("answer").and_then(|v| v.as_str()).unwrap_or("");
+        assert!(!answer.is_empty(), "answer 不能空: {body}");
+        assert!(body.get("sources").and_then(|v| v.as_array()).is_some());
     }
 
-    /// 有 email ⇒ 注入跨端关联键。
     #[tokio::test]
-    async fn ask_with_email_injects_email_hash() {
+    async fn ask_rejects_empty_query() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
-        std::env::remove_var("GATEWAY_JWKS_URL");
+        let gw = spawn(app()).await;
+        let status = reqwest::Client::new()
+            .post(format!("{}/v1/ask", gw))
+            .json(&json!({"query": ""}))
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status.as_u16(), 400);
+    }
 
-        let upstream = spawn(echo_router()).await;
-        std::env::set_var("TATHA_BASE_URL", &upstream);
-        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-test");
-
+    #[tokio::test]
+    async fn ask_accepts_message_alias() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let gw = spawn(app()).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!("Bearer {}", hs_token("s1", Some("Foo@Bar.com"), Some("pro"), 3600)),
-            )
-            .body("{}")
+            .json(&json!({"message": "招聘会在哪看企业"}))
             .send()
             .await
             .unwrap()
             .json()
             .await
             .unwrap();
-
-        assert!(body.get("x-user-email-hash").is_some(), "有 email 应注入");
-    }
-
-    /// P0 回归：客户端自带的 `x-user-*` 头必须被剥离。
-    /// 否则持「无 email 的合法 token」（D2 允许的小程序-only 用户）即可
-    /// 自带 `X-User-Email-Hash` 冒充他人跨端身份。
-    #[tokio::test]
-    async fn ask_strips_client_supplied_x_user_headers() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
-        std::env::remove_var("GATEWAY_JWKS_URL");
-
-        let upstream = spawn(echo_router()).await;
-        std::env::set_var("TATHA_BASE_URL", &upstream);
-        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-test");
-
-        let gw = spawn(app()).await;
-        let body: Value = reqwest::Client::new()
-            .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!("Bearer {}", hs_token("s1", None, Some("pro"), 3600)),
-            )
-            .header("X-User-Email-Hash", "FORGED-BY-CLIENT")
-            .header("X-User-Id", "FORGED-ID")
-            .body("{}")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-
-        assert!(
-            body.get("x-user-email-hash").is_none(),
-            "客户端伪造的 Email-Hash 必须被剥离，实测收到 {:?}",
-            body.get("x-user-email-hash")
-        );
-        assert_ne!(
-            body.get("x-user-id").and_then(|v| v.as_str()),
-            Some("FORGED-ID"),
-            "客户端伪造的 Id 必须被覆盖"
-        );
-    }
-
-    /// 客户端自带的 `X-Actor-Sub` 必须被换成 token 里的原始 sub。
-    /// 放行伪造值等于允许用别人的 sub 读 memory.recall。
-    #[tokio::test]
-    async fn ask_replaces_client_supplied_actor_sub() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
-        std::env::remove_var("GATEWAY_JWKS_URL");
-
-        let upstream = spawn(echo_router()).await;
-        std::env::set_var("TATHA_BASE_URL", &upstream);
-        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-test");
-
-        let gw = spawn(app()).await;
-        let body: Value = reqwest::Client::new()
-            .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!(
-                    "Bearer {}",
-                    hs_token("  user-win-001  ", None, Some("free"), 3600)
-                ),
-            )
-            .header("X-Actor-Sub", "forged-other-sub")
-            .body("{}")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-
-        assert_eq!(
-            body.get("x-actor-sub").and_then(|v| v.as_str()),
-            Some("user-win-001")
-        );
-        assert_ne!(
-            body.get("x-user-id").and_then(|v| v.as_str()),
-            Some("user-win-001")
-        );
-    }
-
-    /// token 里的八角梯角色注入 `X-Actor-Role`；客户端自带的同名头被丢掉。
-    /// 不在梯上的角色（如 candidate）不注入，避免把市场外字符串当成 participant。
-    #[tokio::test]
-    async fn ask_stamps_ladder_role_and_strips_client_role() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
-        std::env::remove_var("GATEWAY_JWKS_URL");
-
-        let upstream = spawn(echo_router()).await;
-        std::env::set_var("TATHA_BASE_URL", &upstream);
-        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-test");
-
-        let gw = spawn(app()).await;
-        let client = reqwest::Client::new();
-        let body: Value = client
-            .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!("Bearer {}", hs_token_with_role("s1", "Participant")),
-            )
-            .header("X-Actor-Role", "petitioner")
-            .body("{}")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(
-            body.get("x-actor-role").and_then(|v| v.as_str()),
-            Some("participant")
-        );
-
-        let body: Value = client
-            .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!("Bearer {}", hs_token_with_role("s1", "candidate")),
-            )
-            .header("X-Actor-Role", "steward")
-            .body("{}")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert!(
-            body.get("x-actor-role").is_none(),
-            "梯外角色不得注入，客户端伪造值也不得留下: {body:?}"
-        );
-    }
-
-    /// 空白 sub 不能转发：下游会把缺头当成 401，同时可能已经扣过配额。
-    #[tokio::test]
-    async fn ask_rejects_blank_sub_without_forwarding() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
-        std::env::remove_var("GATEWAY_JWKS_URL");
-
-        let upstream = spawn(echo_router()).await;
-        std::env::set_var("TATHA_BASE_URL", &upstream);
-        std::env::set_var("TATHA_SERVICE_TOKEN", "svc-test");
-
-        let gw = spawn(app()).await;
-        let r = reqwest::Client::new()
-            .post(format!("{}/v1/ask", gw))
-            .header(
-                "authorization",
-                format!("Bearer {}", hs_token("   ", None, None, 3600)),
-            )
-            .body("{}")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(r.status().as_u16(), 401);
+        assert!(body.get("answer").and_then(|v| v.as_str()).unwrap_or("").contains("招聘会"));
     }
 
     /// ES256（Supabase 原生形态）：mock JWKS + 本地 P-256 密钥端到端验证。
