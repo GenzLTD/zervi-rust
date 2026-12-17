@@ -35,7 +35,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/jobs/jd-deep-match",
             axum::routing::post(jd_deep_match),
         )
-        .route("/v1/jobs/search", get(search_jobs))
+        .route("/v1/jobs/search", get(list_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
         .route("/v1/jobs", get(list_jobs))
@@ -72,55 +72,18 @@ async fn auth(state: &AppState, headers: &HeaderMap, mode: AuthMode) -> Result<P
     resolve_principal(state, headers, mode).await
 }
 
-async fn list_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let _ = auth(&state, &headers, AuthMode::Optional).await;
-    match load_jobs(&state).await {
-        Ok(jobs) => {
-            let total = jobs.len();
-            Json(json!({ "jobs": jobs, "total": total })).into_response()
-        }
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
-    }
-}
-
-#[derive(Deserialize)]
-struct SearchQuery {
-    #[serde(default)]
-    q: String,
-    #[serde(default)]
-    location: String,
-}
-
-async fn search_jobs(
+/// `/v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 都走招聘会 wire（scene/attendance/分页/计数）。
+/// 不带分页参数时仍返回全量 `{jobs,total,...}`，107 职位库整表拉取不受影响。
+async fn list_jobs(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(q): Query<SearchQuery>,
+    Query(q): Query<crate::jobfair::JobsWireQuery>,
 ) -> Response {
-    let _ = auth(&state, &headers, AuthMode::Optional).await;
-    let jobs = match load_jobs(&state).await {
-        Ok(j) => j,
-        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
-    };
-    let needle = q.q.trim().to_lowercase();
-    let loc = q.location.trim().to_lowercase();
-    if needle.is_empty() && loc.is_empty() {
-        let total = jobs.len();
-        return Json(json!({ "jobs": jobs, "total": total })).into_response();
-    }
-    let filtered: Vec<Value> = jobs
-        .into_iter()
-        .filter(|j| {
-            let blob = j.to_string().to_lowercase();
-            (needle.is_empty() || blob.contains(&needle))
-                && (loc.is_empty() || blob.contains(&loc))
-        })
-        .collect();
-    let total = filtered.len();
-    Json(json!({ "jobs": filtered, "total": total })).into_response()
+    crate::jobfair::list_jobs(State(state), headers, Query(q)).await
 }
 
 async fn recommend_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    list_jobs(State(state), headers).await
+    list_jobs(State(state), headers, Query(Default::default())).await
 }
 
 async fn job_detail(

@@ -1,5 +1,12 @@
 //! 招聘会求职者面：企业、收藏、在线简历、场次预约、服务记录、反馈。
 //! 全部落在与账号、简历同一份 Postgres。会务主办和企查查不在这里。
+//!
+//! 数据权威边界（对齐 PR 评审口径）：
+//!   · 企业名称、展位、岗位 JD 这类「招聘会目录」由云服务下发（本机不生产，只落副本）；
+//!   · 简历结构、评分、匹配、收藏、预约记录、服务记录、反馈是本机能力，留在这份库里；
+//!   · 投递是唯一必须交互云服务的动作，且以用户单独同意为前提；本模块不做任何隐式上云。
+//! 字段契约以 scripts/jobfair-mock/server.js 与三端模型（JobFairModels）为准，
+//! 同时保留 snake_case 与 camelCase 两套键名，107/106 与三端都可读。
 
 use axum::{
     extract::{Path, Query, State},
@@ -8,8 +15,10 @@ use axum::{
     Json,
 };
 use common::entities::documents;
-use common::looma::{fail, require_consent, resolve_principal, AppState, AuthMode};
-use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, Statement};
+use common::looma::{fail, require_consent, resolve_principal, AppState, AuthMode, Principal};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, Statement,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -54,6 +63,20 @@ fn upcoming_demo_sessions() -> Vec<(String, String, String, String, i32, String)
     .collect()
 }
 
+/// 演示数据开关：只有开发态（`ZERVI_DEV_AUTH=1`）或显式 `JOBFAIR_SEED_DEMO=1` 才灌
+/// 演示企业/演示场次。客户手上的终端机默认不往用户库里写假企业、假场次——目录数据由
+/// 云服务在用户开启招聘会服务权限后下发（见 `docs/handoff/jobfair-terminal-data-authority-*.md`）。
+fn env_truthy(key: &str) -> bool {
+    matches!(
+        std::env::var(key).ok().as_deref(),
+        Some("1") | Some("true") | Some("TRUE")
+    )
+}
+
+fn seed_demo_enabled() -> bool {
+    env_truthy("JOBFAIR_SEED_DEMO") || env_truthy("ZERVI_DEV_AUTH")
+}
+
 pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
     for stmt in SCHEMA_SQL.split(';') {
         let sql = stmt
@@ -70,7 +93,11 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
             .execute(Statement::from_string(DatabaseBackend::Postgres, sql.to_string()))
             .await?;
     }
-    seed_if_empty(state).await?;
+    if seed_demo_enabled() {
+        seed_if_empty(state).await?;
+    } else {
+        tracing::info!("jobfair: 跳过演示企业与演示场次（未开 JOBFAIR_SEED_DEMO / ZERVI_DEV_AUTH）");
+    }
     Ok(())
 }
 
@@ -142,12 +169,18 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
 pub(crate) struct PageQuery {
     #[serde(default)]
     q: String,
+    /// `keyword` 别名（mock 契约 `GET /v1/companies?keyword=`；小程序发 `q`）。
+    #[serde(default)]
+    keyword: String,
     #[serde(default)]
     attendance: String,
     #[serde(default)]
     page: Option<i64>,
     #[serde(default)]
     page_size: Option<i64>,
+    /// mock/107 的 `size` 别名。
+    #[serde(default)]
+    size: Option<i64>,
 }
 
 pub(crate) async fn list_companies(
@@ -159,7 +192,14 @@ pub(crate) async fn list_companies(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let keyword = q.q.trim().to_lowercase();
+    let keyword = {
+        let explicit = q.q.trim().to_lowercase();
+        if explicit.is_empty() {
+            q.keyword.trim().to_lowercase()
+        } else {
+            explicit
+        }
+    };
     let rows = match query_all(
         &state,
         "SELECT id, name, booth_no, industry, city, attendance FROM companies ORDER BY name",
@@ -224,7 +264,7 @@ pub(crate) async fn list_companies(
         matched
     };
     let page = q.page.unwrap_or(1).max(1);
-    let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
+    let page_size = q.page_size.or(q.size).unwrap_or(50).clamp(1, 100);
     let start = ((page - 1) * page_size) as usize;
     let total = filtered.len();
     let slice = filtered.into_iter().skip(start).take(page_size as usize);
@@ -254,16 +294,360 @@ pub(crate) async fn list_companies(
         "counts": counts,
         "total": total,
         "page": page,
+        "size": page_size,
         "page_size": page_size,
         "has_more": start + companies.len() < total,
     }))
     .into_response()
 }
 
+/// 招聘会企业目录的一行（云服务下发的副本，本机只读）。
+#[derive(Debug, Clone, Default)]
+struct CatalogCompany {
+    id: String,
+    name: String,
+    booth_no: String,
+    attendance: String,
+}
+
+async fn load_company_catalog(state: &AppState) -> Result<Vec<CatalogCompany>, String> {
+    let rows = query_all(
+        state,
+        "SELECT id, name, booth_no, attendance FROM companies ORDER BY name",
+        vec![],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(rows
+        .iter()
+        .map(|row| CatalogCompany {
+            id: text(row, "id"),
+            name: text(row, "name"),
+            booth_no: text(row, "booth_no"),
+            attendance: {
+                let raw = text(row, "attendance");
+                if raw.is_empty() {
+                    "online_offline".to_string()
+                } else {
+                    raw
+                }
+            },
+        })
+        .collect())
+}
+
+fn job_id(job: &Value) -> String {
+    job.get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+/// 岗位所属企业名：终端岗位文档里 `company` / `companyName` / `company_name` 都可能是名字。
+fn job_company_name(job: &Value) -> String {
+    for key in ["companyName", "company_name", "company"] {
+        if let Some(name) = job.get(key).and_then(|v| v.as_str()) {
+            let name = name.trim();
+            if !name.is_empty() {
+                return name.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+/// 岗位 → 目录企业：先认 companyId/company_id（对接云目录的下发形态），再按企业名匹配。
+fn company_for_job<'a>(job: &Value, catalog: &'a [CatalogCompany]) -> Option<&'a CatalogCompany> {
+    for key in ["companyId", "company_id"] {
+        if let Some(cid) = job.get(key).and_then(|v| v.as_str()).map(str::trim) {
+            if !cid.is_empty() {
+                if let Some(found) = catalog.iter().find(|c| c.id == cid) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+    let name = job_company_name(job);
+    if name.is_empty() {
+        return None;
+    }
+    catalog.iter().find(|c| c.name == name)
+}
+
+/// 招聘会池判定：能落到目录企业，或岗位自带 attendance/boothNo（云端下发的招聘会岗位）。
+fn is_jobfair_job(job: &Value, catalog: &[CatalogCompany]) -> bool {
+    company_for_job(job, catalog).is_some()
+        || job.get("attendance").is_some()
+        || job.get("boothNo").is_some()
+        || job.get("booth_no").is_some()
+}
+
+fn job_attendance(job: &Value, catalog: &[CatalogCompany]) -> String {
+    for key in ["attendance", "attendanceType", "attendance_type"] {
+        if let Some(v) = job.get(key).and_then(|v| v.as_str()).map(str::trim) {
+            if !v.is_empty() {
+                return v.to_string();
+            }
+        }
+    }
+    company_for_job(job, catalog)
+        .map(|c| c.attendance.clone())
+        .unwrap_or_default()
+}
+
+/// 招聘会池的计数（线上+线下 / 仅线上）。缺省值按 online_offline 计，与企业的缺省口径一致。
+fn attendance_counts(jobs: &[Value], catalog: &[CatalogCompany]) -> (i64, i64) {
+    let mut online_offline = 0_i64;
+    let mut online_only = 0_i64;
+    for job in jobs {
+        if job_attendance(job, catalog) == "online_only" {
+            online_only += 1;
+        } else {
+            online_offline += 1;
+        }
+    }
+    (online_offline, online_only)
+}
+
+/// 列表/搜索/企业岗位共用的查询参数（`size` 是 107 与 mock 写法，`page_size` 是 106/三端写法）。
+#[derive(Deserialize, Default)]
+pub(crate) struct JobsWireQuery {
+    #[serde(default)]
+    pub(crate) q: String,
+    #[serde(default)]
+    pub(crate) keyword: String,
+    #[serde(default)]
+    pub(crate) location: String,
+    #[serde(default)]
+    pub(crate) scene: String,
+    #[serde(default)]
+    pub(crate) attendance: String,
+    #[serde(default)]
+    pub(crate) page: Option<i64>,
+    #[serde(default)]
+    pub(crate) page_size: Option<i64>,
+    #[serde(default)]
+    pub(crate) size: Option<i64>,
+}
+
+/// 当前用户的岗位收藏与已投递（未登录游客返回两个空集）。
+async fn personal_marks(
+    state: &AppState,
+    principal: &Principal,
+) -> (HashSet<String>, HashSet<String>) {
+    let mut favs = HashSet::new();
+    let mut applied = HashSet::new();
+    if principal.guest {
+        return (favs, applied);
+    }
+    if let Ok(rows) = query_all(
+        state,
+        "SELECT target_id FROM favorites WHERE user_id = $1 AND fav_type = 'job'",
+        vec![principal.user_id.clone().into()],
+    )
+    .await
+    {
+        for row in rows {
+            favs.insert(text(&row, "target_id"));
+        }
+    }
+    // applications 属投递域（application-service），个别环境可能没建这张表；
+    // 查不到就按「未投递」展示，不让职位列表跟着报错。
+    if let Ok(rows) = query_all(
+        state,
+        "SELECT job_id FROM applications WHERE seeker_user_id = $1",
+        vec![principal.user_id.clone().into()],
+    )
+    .await
+    {
+        for row in rows {
+            applied.insert(text(&row, "job_id"));
+        }
+    }
+    (favs, applied)
+}
+
+/// 岗位卡片 wire 补齐（JobFairModels / 小程序 `jobfair-wire.ts` 都认这些键）：
+/// companyName / companyId / boothNo / attendance / favorite / applied。
+fn enrich_job(
+    job: &mut Value,
+    company: Option<&CatalogCompany>,
+    favs: &HashSet<String>,
+    applied: &HashSet<String>,
+) {
+    let id = job_id(job);
+    let existing_name = job_company_name(job);
+    let existing_att = job
+        .get("attendance")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let existing_booth = job
+        .get("boothNo")
+        .or_else(|| job.get("booth_no"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let existing_cid = job
+        .get("companyId")
+        .or_else(|| job.get("company_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let company_name = if existing_name.is_empty() {
+        company.map(|c| c.name.clone()).unwrap_or_default()
+    } else {
+        existing_name
+    };
+    let company_id = if existing_cid.is_empty() {
+        company.map(|c| c.id.clone()).unwrap_or_default()
+    } else {
+        existing_cid
+    };
+    let booth = if existing_booth.is_empty() {
+        company.map(|c| c.booth_no.clone()).unwrap_or_default()
+    } else {
+        existing_booth
+    };
+    let attendance = if existing_att.is_empty() {
+        company.map(|c| c.attendance.clone()).unwrap_or_default()
+    } else {
+        existing_att
+    };
+    let favorite = favs.contains(&id);
+    let did_apply = applied.contains(&id);
+    if let Some(obj) = job.as_object_mut() {
+        if !company_name.is_empty() {
+            obj.insert("companyName".into(), json!(company_name));
+        }
+        if !company_id.is_empty() {
+            obj.insert("companyId".into(), json!(company_id));
+        }
+        if !booth.is_empty() {
+            obj.insert("boothNo".into(), json!(booth));
+        }
+        if !attendance.is_empty() {
+            obj.insert("attendance".into(), json!(attendance));
+        }
+        obj.insert("favorite".into(), json!(favorite));
+        obj.insert("applied".into(), json!(did_apply));
+    }
+}
+
+/// 岗位列表 / 搜索 / 企业岗位的共用实现。
+///
+/// · `scope = Some(company)`：只看该企业的岗位（企业 → 岗位联动）；
+/// · `q.scene == "jobfair"`：只看招聘会池（能落到目录企业或自带 attendance/boothNo），
+///   不带 scene 时与职位库原行为一致（全库最新岗位）；
+/// · 显式给了 page/page_size/size 才切片，不带分页参数仍返回全部（107 职位库整表拉取兼容）；
+/// · counts 按过滤前的池统计（mock 契约口径），favorite/applied 按当前登录人补齐。
+async fn build_jobs_payload(
+    state: &AppState,
+    principal: &Principal,
+    q: &JobsWireQuery,
+    scope: Option<&CatalogCompany>,
+) -> Result<Value, String> {
+    let catalog = load_company_catalog(state).await.unwrap_or_default();
+    let mut pool = load_job_docs(state).await?;
+    if let Some(company) = scope {
+        pool.retain(|job| {
+            company_for_job(job, std::slice::from_ref(company))
+                .map(|c| c.id == company.id)
+                .unwrap_or(false)
+        });
+    } else if q.scene.trim() == "jobfair" {
+        pool.retain(|job| is_jobfair_job(job, &catalog));
+    }
+    let (online_offline, online_only) = attendance_counts(&pool, &catalog);
+    let needle = {
+        let explicit = q.q.trim().to_lowercase();
+        if explicit.is_empty() {
+            q.keyword.trim().to_lowercase()
+        } else {
+            explicit
+        }
+    };
+    let loc = q.location.trim().to_lowercase();
+    let att_filter = q.attendance.trim();
+    let filtered: Vec<Value> = pool
+        .into_iter()
+        .filter(|job| {
+            let blob = job.to_string().to_lowercase();
+            (needle.is_empty() || blob.contains(&needle))
+                && (loc.is_empty() || blob.contains(&loc))
+                && (att_filter.is_empty() || job_attendance(job, &catalog) == att_filter)
+        })
+        .collect();
+    let total = filtered.len();
+    let paged = q.page.is_some() || q.page_size.is_some() || q.size.is_some();
+    let page = q.page.unwrap_or(1).max(1);
+    let size = match q.page_size.or(q.size) {
+        Some(s) => s.clamp(1, 100),
+        None if paged => 20,
+        None => total.max(1) as i64,
+    };
+    let start = if paged {
+        ((page - 1).saturating_mul(size)).max(0) as usize
+    } else {
+        0
+    };
+    let slice: Vec<Value> = if paged {
+        filtered.into_iter().skip(start).take(size as usize).collect()
+    } else {
+        filtered
+    };
+    let (favs, applied) = personal_marks(state, principal).await;
+    let jobs: Vec<Value> = slice
+        .into_iter()
+        .map(|mut job| {
+            let company = company_for_job(&job, &catalog).or(scope);
+            enrich_job(&mut job, company, &favs, &applied);
+            job
+        })
+        .collect();
+    let has_more = if paged { start + jobs.len() < total } else { false };
+    Ok(json!({
+        "jobs": jobs,
+        "total": total,
+        "page": page,
+        "size": size,
+        "page_size": size,
+        "has_more": has_more,
+        "counts": {"online_offline": online_offline, "online_only": online_only},
+    }))
+}
+
+/// `GET /v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 与 `/v1/jobs/recommend` 共用入口。
+/// 原先 routes.rs 里的 list/search 只回 `{jobs,total}` 且不认分页/招聘会池，
+/// 招聘会页带 `scene=jobfair&page=&page_size=` 打过来时等于没生效。
+pub(crate) async fn list_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<JobsWireQuery>,
+) -> Response {
+    let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    match build_jobs_payload(&state, &principal, &q, None).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    }
+}
+
+/// `GET /v1/companies/:company_id/jobs` —— 企业 → 岗位联动。
+/// 响应形状对齐 mock/106：`{company:{id,name,booth_no,boothNo,attendance}, company_name,
+/// jobs, total, page, size, page_size, has_more, counts}`；`company` 不再是一个裸字符串
+/// （那样既放下 `company_id` 也没法带上展位/参会形式）。
 pub async fn company_jobs(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(company_id): Path<String>,
+    Query(q): Query<JobsWireQuery>,
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
@@ -271,7 +655,7 @@ pub async fn company_jobs(
     };
     let row = match query_one(
         &state,
-        "SELECT id, name FROM companies WHERE id = $1",
+        "SELECT id, name, booth_no, attendance FROM companies WHERE id = $1",
         vec![company_id.into()],
     )
     .await
@@ -280,43 +664,44 @@ pub async fn company_jobs(
         Ok(None) => return fail(StatusCode::NOT_FOUND, "not_found", "企业不存在"),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
     };
-    let company_name = text(&row, "name");
-    let jobs = match load_job_docs(&state).await {
-        Ok(jobs) => jobs,
-        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
+    let raw_att = text(&row, "attendance");
+    let company = CatalogCompany {
+        id: text(&row, "id"),
+        name: text(&row, "name"),
+        booth_no: text(&row, "booth_no"),
+        attendance: if raw_att.is_empty() {
+            "online_offline".to_string()
+        } else {
+            raw_att
+        },
     };
-    let mut favs = HashSet::new();
-    if !principal.guest {
-        if let Ok(marked) = query_all(
-            &state,
-            "SELECT target_id FROM favorites WHERE user_id = $1 AND fav_type = 'job'",
-            vec![principal.user_id.into()],
-        )
-        .await
-        {
-            for row in marked {
-                favs.insert(text(&row, "target_id"));
+    match build_jobs_payload(&state, &principal, &q, Some(&company)).await {
+        Ok(mut payload) => {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert(
+                    "company".into(),
+                    json!({
+                        "id": company.id,
+                        "name": company.name,
+                        "booth_no": company.booth_no,
+                        "boothNo": company.booth_no,
+                        "attendance": company.attendance,
+                    }),
+                );
+                obj.insert("company_name".into(), json!(company.name));
+                obj.insert("companyName".into(), json!(company.name));
             }
+            Json(payload).into_response()
         }
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
     }
-    let jobs: Vec<Value> = jobs
-        .into_iter()
-        .filter(|job| job.get("company").and_then(|v| v.as_str()).unwrap_or("") == company_name)
-        .map(|mut job| {
-            let id = job.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            job["favorite"] = json!(favs.contains(&id));
-            job
-        })
-        .collect();
-    let total = jobs.len();
-    Json(json!({ "company": company_name, "jobs": jobs, "total": total })).into_response()
 }
 
 #[derive(Deserialize, Default)]
 pub(crate) struct FavBody {
-    #[serde(default)]
+    #[serde(default, alias = "favType")]
     fav_type: String,
-    #[serde(default)]
+    #[serde(default, alias = "targetId")]
     target_id: String,
 }
 
@@ -388,14 +773,16 @@ pub(crate) async fn toggle_favorite(
     Json(json!({
         "favorited": favorited,
         "fav_type": fav_type,
+        "favType": fav_type,
         "target_id": target_id,
+        "targetId": target_id,
     }))
     .into_response()
 }
 
 #[derive(Deserialize, Default)]
 pub(crate) struct FavListQuery {
-    #[serde(default)]
+    #[serde(default, alias = "favType")]
     fav_type: String,
 }
 
@@ -436,14 +823,22 @@ pub(crate) async fn list_favorites(
     for row in rows {
         let kind = text(&row, "fav_type");
         let target = text(&row, "target_id");
-        let (title, subtitle) = enrich_title(&state, &kind, &target).await;
+        let (title, subtitle, company, industry) = enrich_title(&state, &kind, &target).await;
+        let created_at = text(&row, "created_at");
+        // snake_case 与 camelCase 并存（mock 契约是 `favType/targetId/createdAt`，
+        // 小程序 favorites 页读 `target_id` / `title` / `company` / `industry`）。
         favorites.push(json!({
             "id": text(&row, "id"),
             "fav_type": kind,
+            "favType": kind,
             "target_id": target,
+            "targetId": target,
             "title": title,
             "subtitle": subtitle,
-            "created_at": text(&row, "created_at"),
+            "company": company,
+            "industry": industry,
+            "created_at": created_at,
+            "createdAt": created_at,
         }));
     }
     let total = favorites.len();
@@ -477,18 +872,75 @@ pub(crate) struct BookBody {
     name: String,
     #[serde(default)]
     id_type: String,
-    #[serde(default)]
+    /// 证件号码：三端预约表单里是选填项。服务端只做长度校验，**不落库**
+    /// （见 jobfair_v1.sql `appointment_records.id_number` 注释：列留空）。
+    #[serde(default, alias = "idNumber")]
     id_number: String,
+    /// 小程序表单发 `id_no`（pages/jobfair/appointment）。
+    #[serde(default)]
+    id_no: String,
     #[serde(default)]
     city: String,
     #[serde(default)]
     university: String,
+    /// 小程序表单把高校名称写作 `school`。
+    #[serde(default)]
+    school: String,
     #[serde(default)]
     education: String,
     #[serde(default)]
     major: String,
     #[serde(default)]
     session_id: String,
+}
+
+/// 角色归一：小程序发 `jobseeker`，鸿蒙/107 发 `candidate`，统一按 `jobseeker` / `staff` 落库。
+fn normalize_role(raw: &str) -> Option<&'static str> {
+    match raw.trim() {
+        "jobseeker" | "candidate" | "seeker" | "求职者" => Some("jobseeker"),
+        "staff" | "工作人员" => Some("staff"),
+        _ => None,
+    }
+}
+
+fn session_label_of(date: &str, time_slot: &str, venue: &str) -> String {
+    [venue.trim(), date.trim(), time_slot.trim()]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// 预约记录 wire（小程序 appointment/index.ts 只看 `record` 里的
+/// `session_label` / `venue` / `submitted_at` / `role` / `name`，鸿蒙与 107 另有 snake/camel 两种）。
+fn appointment_record_json(
+    id: &str,
+    role: &str,
+    name: &str,
+    session_id: &str,
+    venue: &str,
+    date: &str,
+    time_slot: &str,
+    submitted_at: &str,
+) -> Value {
+    let label = session_label_of(date, time_slot, venue);
+    json!({
+        "id": id,
+        "role": role,
+        "name": name,
+        "session_id": session_id,
+        "sessionId": session_id,
+        "session_label": label,
+        "sessionLabel": label,
+        "venue": venue,
+        "session_venue": venue,
+        "date": date,
+        "time_slot": time_slot,
+        "timeSlot": time_slot,
+        "submitted_at": submitted_at,
+        "submittedAt": submitted_at,
+    })
 }
 
 pub(crate) async fn book_appointment(
@@ -500,20 +952,22 @@ pub(crate) async fn book_appointment(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let role = body.role.trim();
-    if role != "candidate" && role != "staff" {
+    let Some(role) = normalize_role(&body.role) else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "参会人员类别不合法");
-    }
+    };
     let phone = body.phone.trim();
     let name = body.name.trim();
     let id_type = body.id_type.trim();
-    let id_number = body.id_number.trim();
+    let id_number = if body.id_number.trim().is_empty() {
+        body.id_no.trim()
+    } else {
+        body.id_number.trim()
+    };
     let session_id = body.session_id.trim();
+    // 必填只有手机号、姓名、场次；证件类型/号码在三端表单里都是选填（选了才校验）。
     for (value, label) in [
         (phone, "手机号"),
         (name, "姓名"),
-        (id_type, "证件类型"),
-        (id_number, "证件号码"),
         (session_id, "预约时间"),
     ] {
         if value.is_empty() {
@@ -523,6 +977,9 @@ pub(crate) async fn book_appointment(
                 format!("请填写{label}"),
             );
         }
+    }
+    if !id_number.is_empty() && !(4..=32).contains(&id_number.chars().count()) {
+        return fail(StatusCode::BAD_REQUEST, "bad_request", "请输入正确的证件号码");
     }
     if !phone.chars().all(|c| c.is_ascii_digit()) || !(5..=20).contains(&phone.len()) {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "请输入正确的手机号");
@@ -539,21 +996,34 @@ pub(crate) async fn book_appointment(
         Ok(None) => return fail(StatusCode::NOT_FOUND, "session_not_found", "预约场次不存在"),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
     };
-    let status = text(&session, "status");
-    if (!status.is_empty() && status != "open") || past_deadline(&text(&session, "deadline")) {
-        return fail(StatusCode::CONFLICT, "session_closed", "该场次已截止");
-    }
-    if query_one(
+    let venue = text(&session, "venue");
+    let date = text(&session, "date");
+    let time_slot = text(&session, "time_slot");
+    // 先查重复预约：同账号同场次按**幂等**处理——回已有记录（`already_booked: true`），
+    // 不再占名额、也不再拿 409 打断小程序重试；场次已截止也不影响回看自己那条记录。
+    if let Ok(Some(existing)) = query_one(
         &state,
-        "SELECT id FROM appointment_records WHERE user_id = $1 AND session_id = $2",
+        "SELECT id, role, name, submitted_at::text AS submitted_at \
+         FROM appointment_records WHERE user_id = $1 AND session_id = $2",
         vec![principal.user_id.clone().into(), session_id.into()],
     )
     .await
-    .ok()
-    .flatten()
-    .is_some()
     {
-        return fail(StatusCode::CONFLICT, "already_booked", "已预约该场次，请勿重复预约");
+        let record = appointment_record_json(
+            &text(&existing, "id"),
+            &text(&existing, "role"),
+            &text(&existing, "name"),
+            session_id,
+            &venue,
+            &date,
+            &time_slot,
+            &text(&existing, "submitted_at"),
+        );
+        return Json(json!({ "record": record, "already_booked": true })).into_response();
+    }
+    let status = text(&session, "status");
+    if (!status.is_empty() && status != "open") || past_deadline(&text(&session, "deadline")) {
+        return fail(StatusCode::CONFLICT, "session_closed", "该场次已截止");
     }
     let updated = state
         .db
@@ -585,7 +1055,14 @@ pub(crate) async fn book_appointment(
                 name.into(),
                 id_type.into(),
                 body.city.trim().into(),
-                body.university.trim().into(),
+                {
+                    let university = body.university.trim();
+                    if university.is_empty() {
+                        body.school.trim().into()
+                    } else {
+                        university.into()
+                    }
+                },
                 body.education.trim().into(),
                 body.major.trim().into(),
                 session_id.into(),
@@ -603,12 +1080,7 @@ pub(crate) async fn book_appointment(
             .await;
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
-    let summary = format!(
-        "已预约 {} {} {}",
-        text(&session, "date"),
-        text(&session, "time_slot"),
-        text(&session, "venue")
-    );
+    let summary = format!("已预约 {} {} {}", date, time_slot, venue);
     let _ = state
         .db
         .execute(Statement::from_sql_and_values(
@@ -623,15 +1095,31 @@ pub(crate) async fn book_appointment(
             ],
         ))
         .await;
+    let submitted_at = query_one(
+        &state,
+        "SELECT submitted_at::text AS submitted_at FROM appointment_records WHERE id = $1",
+        vec![record_id.clone().into()],
+    )
+    .await
+    .ok()
+    .flatten()
+    .map(|r| text(&r, "submitted_at"))
+    .unwrap_or_default();
+    let record = appointment_record_json(
+        &record_id,
+        role,
+        name,
+        session_id,
+        &venue,
+        &date,
+        &time_slot,
+        &submitted_at,
+    );
     (
         StatusCode::CREATED,
         Json(json!({
-            "appointment": {
-                "id": record_id,
-                "session_id": session_id,
-                "role": role,
-                "name": name,
-            },
+            "record": record.clone(),
+            "appointment": record,
             "already_booked": false,
         })),
     )
@@ -660,20 +1148,25 @@ pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) 
     let appointments: Vec<Value> = rows
         .iter()
         .map(|row| {
-            json!({
-                "id": text(row, "id"),
-                "role": text(row, "role"),
-                "phone": text(row, "phone"),
-                "name": text(row, "name"),
-                "session_id": text(row, "session_id"),
-                "venue": text(row, "venue"),
-                "date": text(row, "date"),
-                "time_slot": text(row, "time_slot"),
-                "submitted_at": text(row, "submitted_at"),
-            })
+            let mut record = appointment_record_json(
+                &text(row, "id"),
+                &text(row, "role"),
+                &text(row, "name"),
+                &text(row, "session_id"),
+                &text(row, "venue"),
+                &text(row, "date"),
+                &text(row, "time_slot"),
+                &text(row, "submitted_at"),
+            );
+            if let Some(obj) = record.as_object_mut() {
+                obj.insert("phone".into(), json!(text(row, "phone")));
+            }
+            record
         })
         .collect();
-    Json(json!({ "appointments": appointments })).into_response()
+    // 小程序只认 `record`（最近一条）；鸿蒙/107 列表读 `appointments`。两条键都给。
+    let latest = appointments.first().cloned().unwrap_or(Value::Null);
+    Json(json!({ "record": latest, "appointments": appointments })).into_response()
 }
 
 pub async fn get_online_resume(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -689,14 +1182,23 @@ pub async fn get_online_resume(State(state): State<AppState>, headers: HeaderMap
     .await
     {
         Ok(Some(row)) => {
-            let doc: Value = serde_json::from_str(&text(&row, "doc")).unwrap_or(json!({}));
+            let mut doc: Value = serde_json::from_str(&text(&row, "doc")).unwrap_or(json!({}));
+            // 读出前再剥一遍：挡住本次修复之前已经落库的证件号/卡号。
+            strip_sensitive_resume_fields(&mut doc);
+            let saved = text(&row, "last_saved_at");
             Json(json!({
                 "doc": doc,
-                "last_saved_at": text(&row, "last_saved_at"),
+                "last_saved_at": saved,
+                "lastSavedAt": saved,
             }))
             .into_response()
         }
-        Ok(None) => Json(json!({ "doc": null, "last_saved_at": null })).into_response(),
+        Ok(None) => Json(json!({
+            "doc": null,
+            "last_saved_at": null,
+            "lastSavedAt": null,
+        }))
+        .into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
     }
 }
@@ -745,9 +1247,15 @@ pub(crate) async fn put_online_resume(
     .await
     .ok()
     .flatten();
+    let saved_at = saved
+        .as_ref()
+        .map(|r| text(r, "last_saved_at"))
+        .unwrap_or_default();
     Json(json!({
+        "ok": true,
         "saved": true,
-        "last_saved_at": saved.as_ref().map(|r| text(r, "last_saved_at")).unwrap_or_default(),
+        "last_saved_at": saved_at,
+        "lastSavedAt": saved_at,
     }))
     .into_response()
 }
@@ -845,7 +1353,14 @@ pub(crate) async fn submit_feedback(
     {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
-    Json(json!({ "success": true, "feedback_id": id })).into_response()
+    // mock 契约是 `{ok, id}`，三端旧口径是 `{success, feedback_id}`，两套都给。
+    Json(json!({
+        "ok": true,
+        "success": true,
+        "id": id,
+        "feedback_id": id,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -892,11 +1407,18 @@ pub(crate) async fn list_service_records(
     let records: Vec<Value> = rows
         .iter()
         .map(|row| {
+            let kind = text(row, "record_type");
+            let created_at = text(row, "created_at");
             json!({
                 "id": text(row, "id"),
-                "record_type": text(row, "record_type"),
+                "record_type": kind,
+                "recordType": kind,
+                "type": kind,
+                "service_type": kind,
                 "summary": text(row, "summary"),
-                "created_at": text(row, "created_at"),
+                "created_at": created_at,
+                "createdAt": created_at,
+                "date": created_at,
             })
         })
         .collect();
@@ -925,16 +1447,24 @@ fn session_json(row: &sea_orm::QueryResult) -> Value {
             raw
         }
     };
-    let closed = status != "open" || past_deadline(&text(row, "deadline"));
+    let deadline = text(row, "deadline");
+    let closed = status != "open" || past_deadline(&deadline);
+    let venue = text(row, "venue");
+    let date = text(row, "date");
+    let time_slot = text(row, "time_slot");
+    let label = session_label_of(&date, &time_slot, &venue);
     json!({
         "id": text(row, "id"),
-        "venue": text(row, "venue"),
-        "date": text(row, "date"),
-        "time_slot": text(row, "time_slot"),
+        "label": label,
+        "venue": venue,
+        "date": date,
+        "time_slot": time_slot,
+        "timeSlot": time_slot,
         "capacity": capacity,
         "booked_count": booked,
+        "bookedCount": booked,
         "remaining": remaining,
-        "deadline": text(row, "deadline"),
+        "deadline": deadline,
         "status": status,
         "full": remaining <= 0,
         "closed": closed,
@@ -957,6 +1487,53 @@ fn past_deadline(deadline: &str) -> bool {
     let now = chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
     let now_s = now.format("%Y-%m-%d %H:%M").to_string();
     deadline < now_s.as_str()
+}
+
+/// 证件号/银行卡号一类字段：在线简历是自由 JSON，旧版客户端或自造请求都可能
+/// 塞进来（预约侧已明确「证件号不落库」）。键名归一（小写、去下划线/连字符）后
+/// 按名单精确比对，`id` / `phone` 这类正常键不受影响（手机号是简历本身要用的联系方式）。
+fn is_sensitive_resume_key(key: &str) -> bool {
+    let k: String = key
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    matches!(
+        k.as_str(),
+        "idno"
+            | "idnumber"
+            | "idcard"
+            | "idcardno"
+            | "idcardnumber"
+            | "identityno"
+            | "identitynumber"
+            | "nationalid"
+            | "nationalidnumber"
+            | "bankcard"
+            | "bankcardno"
+            | "bankcardnumber"
+            | "bankaccount"
+            | "passportno"
+            | "passportnumber"
+    )
+}
+
+/// 递归剔除敏感键（写入前与读出前都过一遍：读出那遍是为了兜住改前已落库的旧文档）。
+fn strip_sensitive_resume_fields(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|k, _| !is_sensitive_resume_key(k));
+            for v in map.values_mut() {
+                strip_sensitive_resume_fields(v);
+            }
+        }
+        Value::Array(items) => {
+            for v in items.iter_mut() {
+                strip_sensitive_resume_fields(v);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn normalize_doc(doc: &Value) -> Option<Value> {
@@ -987,7 +1564,9 @@ fn normalize_doc(doc: &Value) -> Option<Value> {
             cleaned.insert(key.into(), Value::Array(kept));
         }
     }
-    Some(Value::Object(cleaned))
+    let mut out = Value::Object(cleaned);
+    strip_sensitive_resume_fields(&mut out);
+    Some(out)
 }
 
 fn score_doc(doc: &Value) -> Option<Value> {
@@ -1052,46 +1631,66 @@ fn suggestions(basics: bool, summary: &str, work_n: usize) -> Vec<&'static str> 
     out
 }
 
-async fn enrich_title(state: &AppState, kind: &str, target: &str) -> (String, String) {
+/// 收藏条目补齐：`(title, subtitle, company, industry)`。
+/// 企业收藏取目录里的名称/展位/行业；岗位收藏取岗位标题 + 所属企业名 + 薪资。
+async fn enrich_title(state: &AppState, kind: &str, target: &str) -> (String, String, String, String) {
     if kind == "company" {
         if let Ok(Some(row)) = query_one(
             state,
-            "SELECT name, booth_no FROM companies WHERE id = $1",
+            "SELECT name, booth_no, industry FROM companies WHERE id = $1",
             vec![target.into()],
         )
         .await
         {
-            return (text(&row, "name"), text(&row, "booth_no"));
+            let name = text(&row, "name");
+            let booth = text(&row, "booth_no");
+            let industry = text(&row, "industry");
+            let subtitle = [format!("展位 {booth}"), industry.clone()]
+                .iter()
+                .filter(|s| !s.trim().is_empty() && !s.ends_with("展位 "))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            return (name.clone(), subtitle, name, industry);
         }
-        return ("企业".into(), String::new());
+        return ("企业".into(), String::new(), String::new(), String::new());
     }
     if let Ok(jobs) = load_job_docs(state).await {
         for job in jobs {
             if job.get("id").and_then(|v| v.as_str()) == Some(target) {
-                return (
-                    job.get("title")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("岗位")
-                        .to_string(),
-                    job.get("company")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string(),
-                );
+                let title = job
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("岗位")
+                    .to_string();
+                let company = job_company_name(&job);
+                let salary = job
+                    .get("salary")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let subtitle = [company.clone(), salary]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                return (title, subtitle, company, String::new());
             }
         }
     }
-    ("岗位".into(), String::new())
+    ("岗位".into(), String::new(), String::new(), String::new())
 }
 
+/// 目录企业的岗位数：岗位文档里企业名可能在 `company` / `companyName` / `company_name`，
+/// 统一按 `job_company_name` 归一后按企业名计数（与 `load_company_catalog` 的按名匹配一致）。
 async fn job_counts_by_company(state: &AppState) -> Result<HashMap<String, i64>, String> {
     let mut counts = HashMap::new();
     for job in load_job_docs(state).await? {
-        if let Some(name) = job.get("company").and_then(|v| v.as_str()) {
-            let name = name.trim();
-            if !name.is_empty() {
-                *counts.entry(name.to_string()).or_insert(0) += 1;
-            }
+        let name = job_company_name(&job);
+        if !name.is_empty() {
+            *counts.entry(name).or_insert(0) += 1;
         }
     }
     Ok(counts)
@@ -1172,12 +1771,83 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{past_deadline, score_doc, upcoming_demo_sessions};
+    use super::{
+        appointment_record_json, normalize_doc, normalize_role, past_deadline, score_doc,
+        session_label_of, upcoming_demo_sessions,
+    };
     use serde_json::json;
 
     #[test]
     fn empty_doc_is_unscored() {
         assert!(score_doc(&json!({})).is_none());
+    }
+
+    #[test]
+    fn role_aliases_share_one_storage_value() {
+        // 小程序发 jobseeker，鸿蒙/107 发 candidate，统一落 jobseeker。
+        assert_eq!(normalize_role("jobseeker"), Some("jobseeker"));
+        assert_eq!(normalize_role("candidate"), Some("jobseeker"));
+        assert_eq!(normalize_role("staff"), Some("staff"));
+        assert_eq!(normalize_role("visitor"), None);
+    }
+
+    #[test]
+    fn session_label_skips_blank_parts() {
+        assert_eq!(
+            session_label_of("2026-12-20", "09:00-12:00", "1 号馆 主会场"),
+            "1 号馆 主会场 2026-12-20 09:00-12:00"
+        );
+        assert_eq!(session_label_of("2026-12-20", "", ""), "2026-12-20");
+    }
+
+    #[test]
+    fn appointment_record_carries_wire_keys() {
+        // 小程序 appointment 页读 record.session_label / submitted_at，
+        // mock 与鸿蒙另认 camelCase；id_number 绝不回显。
+        let record = appointment_record_json(
+            "ap-1",
+            "jobseeker",
+            "陈嘉禾",
+            "s-1",
+            "1 号馆 主会场",
+            "2026-12-20",
+            "09:00-12:00",
+            "2026-12-12 10:00",
+        );
+        assert_eq!(record["session_label"], record["sessionLabel"]);
+        assert!(record["session_label"]
+            .as_str()
+            .unwrap()
+            .contains("2026-12-20"));
+        assert_eq!(record["submitted_at"], record["submittedAt"]);
+        assert_eq!(record["session_id"], "s-1");
+        assert!(record.get("id_number").is_none());
+        assert!(record.get("id_no").is_none());
+    }
+
+    #[test]
+    fn online_resume_drops_id_and_bank_fields() {
+        // 在线简历是自由 JSON：证件号/卡号无论挂在 basics 还是嵌套在经历里都不落库，
+        // 而 `id`（条目 id）与 `phone`（简历本身的联系方式）必须留着。
+        let doc = json!({
+            "basics": {
+                "name": "陈嘉禾",
+                "phone": "13800000000",
+                "id_number": "440301199912310000",
+                "idCard": "440301199912310000",
+                "id": "b1",
+            },
+            "workExperiences": [{"company": "南粤", "bank_card_no": "6222000000000000"}],
+            "summary": "三年前端",
+        });
+        let cleaned = normalize_doc(&doc).unwrap();
+        let text = cleaned.to_string();
+        assert!(!text.contains("440301199912310000"), "{text}");
+        assert!(!text.contains("6222000000000000"), "{text}");
+        assert_eq!(cleaned["basics"]["phone"], "13800000000");
+        assert_eq!(cleaned["basics"]["id"], "b1");
+        assert_eq!(cleaned["basics"]["name"], "陈嘉禾");
+        assert_eq!(cleaned["workExperiences"][0]["company"], "南粤");
     }
 
     #[test]

@@ -55,10 +55,15 @@ JWT_SECRET=local-dev-secret
 GATEWAY_JWT_SECRET=local-dev-secret
 ZERVI_DEV_AUTH=1
 ZERVI_DEV_BYPASS_CONSENT=1
+WECHAT_DEV_MODE=1
 TATHA_BASE_URL=http://127.0.0.1:8010
 ```
 
 `DEPLOY_REGION` 不写时按海外处理，简历类调用会丢掉云端模型。`DEEPSEEK_API_KEY` 留空时解析走本机 Ollama。`TATHA_BASE_URL` 不写时，`/v1/mbti` 返回 503。改完 `.env` 必须重启网关、resume、job，进程只在启动时读这份文件。三个 Rust 进程的工作目录必须是仓根，否则 dotenv 读不到 `.env`。
+
+`WECHAT_DEV_MODE=1` 是本地联调专用：`/v1/auth/wechat` 不调微信接口，任意 code 都换出 openid。不写它、又配了 `WECHAT_APPID` / `WECHAT_APP_SECRET` 时，网关默认**拒绝**登录（fail closed），要直连 `jscode2session` 得再显式写 `WECHAT_DIRECT_EXCHANGE=1`。删掉 `WECHAT_APPID` / `WECHAT_APP_SECRET` 则回到开发态。
+
+招聘会演示数据（演示企业、演示场次）默认只在 `ZERVI_DEV_AUTH=1` 时灌；只想起 job-service 不灌演示数据，把 `ZERVI_DEV_AUTH` 去掉。云端库要在非开发态灌演示数据时显式 `JOBFAIR_SEED_DEMO=1`。建表失败只记日志、不拦启动，所以这个开关在缺表时也不报错。
 
 ## 数据库
 

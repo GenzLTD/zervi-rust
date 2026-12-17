@@ -1,8 +1,10 @@
 //! `POST /v1/ask` —— 三端职业问答信封，由本网关自己答。
 //!
-//! 小程序、iOS、鸿蒙发 `{query, session_history}`（鸿蒙主克隆也接受 `{message}`），
-//! 读 `answer` / `sources`。本机 Ollama 在则用它；连不上就用底座上的简短答复，
-//! 不再把这条打到 looma 或 Tatha。必须带本仓库签发的登录 token，避免匿名打满本机模型。
+//! 请求字段三端/契约不统一：小程序 `utils/api.ts` 发 `{question}`，iOS/鸿蒙主克隆发
+//! `{query}`（兼容 `{message}`），mock 契约（scripts/jobfair-mock）收 `{question|q}`。
+//! 这里全部认，优先级 query > question > message > q；响应读 `answer` / `sources`。
+//! 本机 Ollama 在则用它；连不上就用底座上的简短答复，不再把这条打到 looma 或 Tatha。
+//! 必须带本仓库签发的登录 token，避免匿名打满本机模型。
 
 use axum::{
     extract::State,
@@ -21,10 +23,27 @@ use crate::AppState;
 pub(crate) struct AskBody {
     #[serde(default)]
     query: String,
+    /// 小程序 `jobfairApi.ask` / mock 契约（`POST /v1/ask {question}`）用的字段名。
+    #[serde(default)]
+    question: String,
     #[serde(default)]
     message: String,
+    /// mock 契约里 `question || q` 的第二候选。
+    #[serde(default)]
+    q: String,
     #[serde(default)]
     session_history: Value,
+}
+
+/// 取问答正文：query > question > message > q，空串表示四者都没给。
+fn resolve_query(body: &AskBody) -> String {
+    for raw in [&body.query, &body.question, &body.message, &body.q] {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    String::new()
 }
 
 pub(crate) async fn ask(
@@ -36,14 +55,7 @@ pub(crate) async fn ask(
     if let Err(resp) = crate::local_auth::bearer_sub(&headers) {
         return resp;
     }
-    let query = {
-        let q = body.query.trim();
-        if !q.is_empty() {
-            q.to_string()
-        } else {
-            body.message.trim().to_string()
-        }
-    };
+    let query = resolve_query(&body);
     if query.is_empty() {
         return err(StatusCode::BAD_REQUEST, "bad_request", "query required");
     }
@@ -149,11 +161,40 @@ fn local_career_answer(query: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::local_career_answer;
+    use super::{local_career_answer, resolve_query, AskBody};
+    use serde_json::json;
 
     #[test]
     fn local_answer_mentions_resume_path() {
         let text = local_career_answer("怎么上传简历");
         assert!(text.contains("简历"));
+    }
+
+    /// 小程序 `jobfairApi.ask` 发的是 `{question}`；改之前这里会被当成空请求 400。
+    #[test]
+    fn ask_body_accepts_question_alias() {
+        let body: AskBody = serde_json::from_value(json!({"question": " 简历怎么评分 "})).unwrap();
+        assert_eq!(resolve_query(&body), "简历怎么评分");
+    }
+
+    #[test]
+    fn ask_body_prefers_query_then_question_then_message() {
+        let all: AskBody = serde_json::from_value(json!({
+            "query": "a", "question": "b", "message": "c", "q": "d"
+        }))
+        .unwrap();
+        assert_eq!(resolve_query(&all), "a");
+
+        let rest: AskBody = serde_json::from_value(json!({"question": "b", "message": "c"})).unwrap();
+        assert_eq!(resolve_query(&rest), "b");
+
+        let msg_only: AskBody = serde_json::from_value(json!({"message": "c"})).unwrap();
+        assert_eq!(resolve_query(&msg_only), "c");
+
+        let q_only: AskBody = serde_json::from_value(json!({"q": "d"})).unwrap();
+        assert_eq!(resolve_query(&q_only), "d");
+
+        let empty: AskBody = serde_json::from_value(json!({"query": "   "})).unwrap();
+        assert_eq!(resolve_query(&empty), "");
     }
 }

@@ -15,7 +15,12 @@ async fn main() -> anyhow::Result<()> {
         .init();
     dotenvy::dotenv().ok();
     let state = AppState::connect().await?;
-    jobfair::ensure_schema(&state).await?;
+    // 招聘会建表失败不拦整个 job-service 启动：/v1/jobs/*（职位库、入库匹配）不依赖
+    // 招聘会那几张表，DB 瞬时抖动或库用户没有 DDL 权限时不该把职位服务一起带崩。
+    // 失败只记错误，招聘会接口在那期间按各自的 db_error 返回。
+    if let Err(e) = jobfair::ensure_schema(&state).await {
+        tracing::error!("jobfair: 建表/初始化失败，招聘会接口在本进程内可能不可用: {e}");
+    }
     let port: u16 = std::env::var("JOB_PORT")
         .ok()
         .and_then(|p| p.parse().ok())

@@ -510,9 +510,15 @@ pub struct WechatRequest {
 
 /// POST /v1/auth/wechat —— 小程序 `wx.login` code 换 looma JWT。
 ///
-/// 配了 `WECHAT_APPID` + `WECHAT_APP_SECRET` 且 `WECHAT_DEV_MODE` 未打开时，
-/// 向微信 `jscode2session` 换 openid。否则把 code 当成开发态 openid（`dev_` 前缀），
-/// 三端不连微信服务器也能登录。认人走 `users.wechat_openid`。
+/// openid 的取得方式见 [`openid_mode`]：
+///   · 没配 `WECHAT_APPID` / `WECHAT_APP_SECRET`，或显式 `WECHAT_DEV_MODE=1` → 开发态，
+///     把 code 当 openid（`dev_` 前缀），三端不连微信服务器也能登录；
+///   · 配齐了 AppSecret 且 `WECHAT_DIRECT_EXCHANGE=1` → 云端网关直连 `jscode2session`；
+///   · 配齐了 AppSecret 但没开 `WECHAT_DIRECT_EXCHANGE` → 拒绝（fail closed）。
+///     终端机是发给客户的设备，AppSecret 不能下发到设备上；设备侧应把 code 交给云端换
+///     openid（或会话票据），而不是自己拿 AppSecret 去调微信。也不静默退回 dev_ 前缀——
+///     那样任何人拿任意 code 都能凭空得到一个账号。
+/// 认人走 `users.wechat_openid`。
 pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest>) -> Response {
     if !dev_auth_enabled() {
         return disabled();
@@ -612,53 +618,92 @@ async fn find_by_openid(db: &PgPool, openid: &str) -> Result<Option<UserRow>, sq
     }))
 }
 
-fn wechat_dev_mode() -> bool {
-    match std::env::var("WECHAT_DEV_MODE").ok().as_deref() {
-        Some("1") | Some("true") | Some("TRUE") => true,
-        _ => {
-            let appid = std::env::var("WECHAT_APPID").unwrap_or_default();
-            let secret = std::env::var("WECHAT_APP_SECRET").unwrap_or_default();
-            appid.trim().is_empty() || secret.trim().is_empty()
-        }
+/// 微信 openid 的取得方式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenidMode {
+    /// 开发态：code 直接映射成 `dev_` 前缀的 openid，不连微信。
+    Dev,
+    /// 云端网关：拿 AppSecret 直连 `jscode2session`。
+    Direct,
+    /// AppSecret 配了但没显式允许直连：拒绝，不静默退回 Dev。
+    Denied,
+}
+
+/// 纯函数便于单测：`dev_flag`/`direct_flag` 传环境变量原值（None = 未设）。
+fn openid_mode(
+    dev_flag: Option<&str>,
+    appid: &str,
+    secret: &str,
+    direct_flag: Option<&str>,
+) -> OpenidMode {
+    let on = |v: Option<&str>| matches!(v, Some("1") | Some("true") | Some("TRUE"));
+    if on(dev_flag) {
+        return OpenidMode::Dev;
+    }
+    if appid.trim().is_empty() || secret.trim().is_empty() {
+        return OpenidMode::Dev;
+    }
+    if on(direct_flag) {
+        OpenidMode::Direct
+    } else {
+        OpenidMode::Denied
     }
 }
 
+fn current_openid_mode() -> OpenidMode {
+    openid_mode(
+        std::env::var("WECHAT_DEV_MODE").ok().as_deref(),
+        &std::env::var("WECHAT_APPID").unwrap_or_default(),
+        &std::env::var("WECHAT_APP_SECRET").unwrap_or_default(),
+        std::env::var("WECHAT_DIRECT_EXCHANGE").ok().as_deref(),
+    )
+}
+
 async fn resolve_openid(code: &str) -> Result<String, String> {
-    if wechat_dev_mode() {
-        let prefix: String = code.chars().take(20).collect();
-        return Ok(format!("dev_{prefix}"));
-    }
     let appid = std::env::var("WECHAT_APPID").unwrap_or_default();
     let secret = std::env::var("WECHAT_APP_SECRET").unwrap_or_default();
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .get("https://api.weixin.qq.com/sns/jscode2session")
-        .query(&[
-            ("appid", appid.as_str()),
-            ("secret", secret.as_str()),
-            ("js_code", code),
-            ("grant_type", "authorization_code"),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("微信接口不可达：{e}"))?;
-    let data: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    let errcode = data.get("errcode").and_then(|v| v.as_i64()).unwrap_or(0);
-    if errcode != 0 {
-        let errmsg = data
-            .get("errmsg")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
-        return Err(format!("WeChat code2session error: {errmsg}"));
+    match current_openid_mode() {
+        OpenidMode::Dev => {
+            let prefix: String = code.chars().take(20).collect();
+            Ok(format!("dev_{prefix}"))
+        }
+        OpenidMode::Denied => Err(
+            "终端机不直接调微信 jscode2session（AppSecret 不应下发到设备）。\
+             开发联调请设 WECHAT_DEV_MODE=1；云端网关请设 WECHAT_DIRECT_EXCHANGE=1"
+                .to_string(),
+        ),
+        OpenidMode::Direct => {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let resp = client
+                .get("https://api.weixin.qq.com/sns/jscode2session")
+                .query(&[
+                    ("appid", appid.as_str()),
+                    ("secret", secret.as_str()),
+                    ("js_code", code),
+                    ("grant_type", "authorization_code"),
+                ])
+                .send()
+                .await
+                .map_err(|e| format!("微信接口不可达：{e}"))?;
+            let data: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+            let errcode = data.get("errcode").and_then(|v| v.as_i64()).unwrap_or(0);
+            if errcode != 0 {
+                let errmsg = data
+                    .get("errmsg")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
+                return Err(format!("WeChat code2session error: {errmsg}"));
+            }
+            data.get("openid")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| "WeChat code2session: no openid in response".into())
+        }
     }
-    data.get("openid")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| "WeChat code2session: no openid in response".into())
 }
 
 /// GET /v1/auth/me —— 用当前 token 换取账号信息（客户端冷启动校验登录态）
@@ -687,5 +732,40 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
             "server_error",
             format!("查询用户失败：{e}"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{openid_mode, OpenidMode};
+
+    #[test]
+    fn missing_secret_falls_back_to_dev() {
+        assert_eq!(openid_mode(None, "", "", None), OpenidMode::Dev);
+        assert_eq!(openid_mode(None, "wx-app", "", None), OpenidMode::Dev);
+    }
+
+    #[test]
+    fn explicit_dev_flag_wins_even_with_secret() {
+        assert_eq!(openid_mode(Some("1"), "wx-app", "sec", None), OpenidMode::Dev);
+    }
+
+    #[test]
+    fn secret_without_direct_opt_in_is_denied() {
+        // 终端机把 AppSecret 配上却没显式允许直连：拒绝，不静默退回 dev_ 前缀。
+        assert_eq!(openid_mode(None, "wx-app", "sec", None), OpenidMode::Denied);
+        assert_eq!(openid_mode(None, "wx-app", "sec", Some("0")), OpenidMode::Denied);
+    }
+
+    #[test]
+    fn direct_exchange_requires_explicit_opt_in() {
+        assert_eq!(
+            openid_mode(None, "wx-app", "sec", Some("1")),
+            OpenidMode::Direct
+        );
+        assert_eq!(
+            openid_mode(None, "wx-app", "sec", Some("true")),
+            OpenidMode::Direct
+        );
     }
 }
