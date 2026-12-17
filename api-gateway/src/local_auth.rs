@@ -579,11 +579,24 @@ pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest
             role: "user".into(),
         }
     };
-    info!("✅ [dev-auth] 微信登录：{} ({})", openid, user.id);
+    info!(
+        "✅ [dev-auth] 微信登录：openid_hash={} user={}",
+        openid_log_id(&openid),
+        user.id
+    );
     match AuthResponse::mint(&user) {
         Ok(resp) => Json(resp).into_response(),
         Err(resp) => resp,
     }
+}
+
+fn openid_log_id(openid: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(openid.as_bytes());
+    hex::encode(hasher.finalize())
+        .chars()
+        .take(8)
+        .collect()
 }
 
 async fn find_by_openid(db: &PgPool, openid: &str) -> Result<Option<UserRow>, sqlx::Error> {

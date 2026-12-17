@@ -909,15 +909,54 @@ mod tests {
         assert_eq!(body.get("has_auth").and_then(|v| v.as_bool()), Some(false));
     }
 
-    /// 问答由网关自己回答，不转发到 Tatha / looma。
+    const ASK_SECRET: &str = "ask-test-secret";
+
+    fn looma_token() -> String {
+        std::env::set_var("JWT_SECRET", ASK_SECRET);
+        let now = now_secs();
+        let claims = json!({
+            "sub": "ask-user",
+            "iss": "looma",
+            "iat": now,
+            "exp": now + 3600,
+            "role": "user",
+            "tier": "free",
+        });
+        encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &EncodingKey::from_secret(ASK_SECRET.as_bytes()),
+        )
+        .unwrap()
+    }
+
+    /// 问答由网关自己回答，不转发到 Tatha / looma。未登录不能打到本机模型。
+    #[tokio::test]
+    async fn ask_rejects_anonymous() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("JWT_SECRET", ASK_SECRET);
+        std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
+        let gw = spawn(app()).await;
+        let status = reqwest::Client::new()
+            .post(format!("{}/v1/ask", gw))
+            .json(&json!({"query": "怎么准备简历"}))
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status.as_u16(), 401);
+    }
+
     #[tokio::test]
     async fn ask_returns_answer_without_upstream() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::remove_var("TATHA_BASE_URL");
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
+        let token = looma_token();
         let gw = spawn(app()).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
+            .header("authorization", format!("Bearer {token}"))
             .json(&json!({"query": "怎么准备简历"}))
             .send()
             .await
@@ -933,9 +972,11 @@ mod tests {
     #[tokio::test]
     async fn ask_rejects_empty_query() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let token = looma_token();
         let gw = spawn(app()).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
+            .header("authorization", format!("Bearer {token}"))
             .json(&json!({"query": ""}))
             .send()
             .await
@@ -948,9 +989,11 @@ mod tests {
     async fn ask_accepts_message_alias() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
+        let token = looma_token();
         let gw = spawn(app()).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
+            .header("authorization", format!("Bearer {token}"))
             .json(&json!({"message": "招聘会在哪看企业"}))
             .send()
             .await
@@ -958,7 +1001,11 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert!(body.get("answer").and_then(|v| v.as_str()).unwrap_or("").contains("招聘会"));
+        assert!(body
+            .get("answer")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .contains("招聘会"));
     }
 
     /// ES256（Supabase 原生形态）：mock JWKS + 本地 P-256 密钥端到端验证。

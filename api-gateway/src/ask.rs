@@ -2,11 +2,11 @@
 //!
 //! 小程序、iOS、鸿蒙发 `{query, session_history}`（鸿蒙主克隆也接受 `{message}`），
 //! 读 `answer` / `sources`。本机 Ollama 在则用它；连不上就用底座上的简短答复，
-//! 不再把这条打到 looma 或 Tatha。
+//! 不再把这条打到 looma 或 Tatha。必须带本仓库签发的登录 token，避免匿名打满本机模型。
 
 use axum::{
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -27,7 +27,14 @@ pub(crate) struct AskBody {
     session_history: Value,
 }
 
-pub(crate) async fn ask(State(_state): State<AppState>, Json(body): Json<AskBody>) -> Response {
+pub(crate) async fn ask(
+    State(_state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<AskBody>,
+) -> Response {
+    if let Err(resp) = crate::local_auth::bearer_sub(&headers) {
+        return resp;
+    }
     let query = {
         let q = body.query.trim();
         if !q.is_empty() {

@@ -26,40 +26,33 @@ const DEMO_COMPANIES: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("c-dji", "大疆", "D005", "智能硬件", "深圳", "online_only"),
 ];
 
-const DEMO_SESSIONS: &[(&str, &str, &str, &str, i32, &str)] = &[
-    (
-        "s-20261205-am",
-        "深圳会展中心（福田）",
-        "2026-12-05",
-        "上午 09:00-12:00",
-        500,
-        "2026-12-04 18:00",
-    ),
-    (
-        "s-20261205-pm",
-        "深圳会展中心（福田）",
-        "2026-12-05",
-        "下午 14:00-17:00",
-        500,
-        "2026-12-04 18:00",
-    ),
-    (
-        "s-20261206-am",
-        "深圳会展中心（福田）",
-        "2026-12-06",
-        "上午 09:00-12:00",
-        500,
-        "2026-12-05 18:00",
-    ),
-    (
-        "s-20261206-pm",
-        "深圳会展中心（福田）",
-        "2026-12-06",
-        "下午 14:00-17:00",
-        500,
-        "2026-12-05 18:00",
-    ),
-];
+/// 按启动当天生成仍可预约的演示场次。写死 12 月 5–6 日会在当天之后被 `past_deadline` 全部拒绝。
+fn upcoming_demo_sessions() -> Vec<(String, String, String, String, i32, String)> {
+    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+    let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+    let venue = "深圳会展中心（福田）";
+    [
+        (7_i64, "am", "上午 09:00-12:00"),
+        (7, "pm", "下午 14:00-17:00"),
+        (8, "am", "上午 09:00-12:00"),
+        (8, "pm", "下午 14:00-17:00"),
+    ]
+    .into_iter()
+    .map(|(offset, half, slot)| {
+        let day = today + chrono::Duration::days(offset);
+        let deadline_day = today + chrono::Duration::days(offset - 1);
+        let date = day.format("%Y-%m-%d").to_string();
+        (
+            format!("s-demo-{}-{half}", day.format("%Y%m%d")),
+            venue.to_string(),
+            date,
+            slot.to_string(),
+            500,
+            format!("{} 18:00", deadline_day.format("%Y-%m-%d")),
+        )
+    })
+    .collect()
+}
 
 pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
     for stmt in SCHEMA_SQL.split(';') {
@@ -109,14 +102,19 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
         }
         tracing::info!("jobfair: seeded {} demo companies", DEMO_COMPANIES.len());
     }
-    let sessions: i64 = scalar_i64(
+    let now_s = shanghai_now_stamp();
+    let bookable: i64 = scalar_i64(
         state,
-        "SELECT COUNT(*)::bigint AS n FROM appointment_sessions",
-        vec![],
+        "SELECT COUNT(*)::bigint AS n FROM appointment_sessions \
+         WHERE COALESCE(status, 'open') = 'open' \
+           AND (deadline IS NULL OR btrim(deadline) = '' OR deadline >= $1)",
+        vec![now_s.into()],
     )
     .await?;
-    if sessions == 0 {
-        for (id, venue, date, slot, capacity, deadline) in DEMO_SESSIONS {
+    if bookable == 0 {
+        let sessions = upcoming_demo_sessions();
+        let n = sessions.len();
+        for (id, venue, date, slot, capacity, deadline) in sessions {
             state
                 .db
                 .execute(Statement::from_sql_and_values(
@@ -125,17 +123,17 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
                      (id, venue, date, time_slot, capacity, booked_count, deadline, status) \
                      VALUES ($1, $2, $3, $4, $5, 0, $6, 'open') ON CONFLICT (id) DO NOTHING",
                     [
-                        (*id).into(),
-                        (*venue).into(),
-                        (*date).into(),
-                        (*slot).into(),
-                        (*capacity).into(),
-                        (*deadline).into(),
+                        id.into(),
+                        venue.into(),
+                        date.into(),
+                        slot.into(),
+                        capacity.into(),
+                        deadline.into(),
                     ],
                 ))
                 .await?;
         }
-        tracing::info!("jobfair: seeded {} appointment sessions", DEMO_SESSIONS.len());
+        tracing::info!("jobfair: seeded {n} upcoming appointment sessions");
     }
     Ok(())
 }
@@ -586,7 +584,7 @@ pub(crate) async fn book_appointment(
                 phone.into(),
                 name.into(),
                 id_type.into(),
-                id_number.into(),
+                id_fingerprint(id_number).into(),
                 body.city.trim().into(),
                 body.university.trim().into(),
                 body.education.trim().into(),
@@ -944,6 +942,22 @@ fn session_json(row: &sea_orm::QueryResult) -> Value {
     })
 }
 
+fn shanghai_now_stamp() -> String {
+    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+    chrono::Utc::now()
+        .with_timezone(&tz)
+        .format("%Y-%m-%d %H:%M")
+        .to_string()
+}
+
+/// 证件号只留 sha256，不落明文。预约列表也不回传这一列。
+fn id_fingerprint(raw: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(raw.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
 fn past_deadline(deadline: &str) -> bool {
     let deadline = deadline.trim();
     if deadline.len() < 16 {
@@ -1167,7 +1181,7 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{past_deadline, score_doc};
+    use super::{id_fingerprint, past_deadline, score_doc, upcoming_demo_sessions};
     use serde_json::json;
 
     #[test]
@@ -1189,5 +1203,27 @@ mod tests {
     #[test]
     fn short_deadline_is_not_closed() {
         assert!(!past_deadline(""));
+    }
+
+    #[test]
+    fn seeded_sessions_are_still_bookable() {
+        let sessions = upcoming_demo_sessions();
+        assert_eq!(sessions.len(), 4);
+        for (_, _, date, _, _, deadline) in &sessions {
+            assert!(!past_deadline(deadline), "{date} deadline {deadline} already closed");
+        }
+    }
+
+    #[test]
+    fn yesterday_deadline_is_closed() {
+        assert!(past_deadline("2020-01-01 18:00"));
+    }
+
+    #[test]
+    fn id_number_is_not_stored_in_the_clear() {
+        let raw = "440301199001011234";
+        let stored = id_fingerprint(raw);
+        assert_eq!(stored.len(), 64);
+        assert!(!stored.contains(raw));
     }
 }
