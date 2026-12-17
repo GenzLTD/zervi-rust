@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS appointment_records (
     phone        text DEFAULT '',
     name         text DEFAULT '',
     id_type      text DEFAULT '',
-    id_number    text DEFAULT '',              -- sha256(证件号) 的 hex，不存明文
+    id_number    text DEFAULT '',              -- 预约不写入证件号；列留空，重复预约按 user_id + session_id 判断
     city         text DEFAULT '',
     university   text DEFAULT '',
     education    text DEFAULT '',

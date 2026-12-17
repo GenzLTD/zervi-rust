@@ -32,6 +32,7 @@ pub(crate) async fn ask(
     headers: HeaderMap,
     Json(body): Json<AskBody>,
 ) -> Response {
+    // 生产 Supabase / JWKS 双轨留待后续适配。当前只认本仓库签发的登录 token。
     if let Err(resp) = crate::local_auth::bearer_sub(&headers) {
         return resp;
     }

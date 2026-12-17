@@ -575,8 +575,8 @@ pub(crate) async fn book_appointment(
         .execute(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO appointment_records \
-             (id, user_id, role, phone, name, id_type, id_number, city, university, education, major, session_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+             (id, user_id, role, phone, name, id_type, city, university, education, major, session_id) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
             [
                 record_id.clone().into(),
                 principal.user_id.clone().into(),
@@ -584,7 +584,6 @@ pub(crate) async fn book_appointment(
                 phone.into(),
                 name.into(),
                 id_type.into(),
-                id_fingerprint(id_number).into(),
                 body.city.trim().into(),
                 body.university.trim().into(),
                 body.education.trim().into(),
@@ -950,14 +949,6 @@ fn shanghai_now_stamp() -> String {
         .to_string()
 }
 
-/// 证件号只留 sha256，不落明文。预约列表也不回传这一列。
-fn id_fingerprint(raw: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(raw.as_bytes());
-    hex::encode(hasher.finalize())
-}
-
 fn past_deadline(deadline: &str) -> bool {
     let deadline = deadline.trim();
     if deadline.len() < 16 {
@@ -1181,7 +1172,7 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{id_fingerprint, past_deadline, score_doc, upcoming_demo_sessions};
+    use super::{past_deadline, score_doc, upcoming_demo_sessions};
     use serde_json::json;
 
     #[test]
@@ -1217,13 +1208,5 @@ mod tests {
     #[test]
     fn yesterday_deadline_is_closed() {
         assert!(past_deadline("2020-01-01 18:00"));
-    }
-
-    #[test]
-    fn id_number_is_not_stored_in_the_clear() {
-        let raw = "440301199001011234";
-        let stored = id_fingerprint(raw);
-        assert_eq!(stored.len(), 64);
-        assert!(!stored.contains(raw));
     }
 }
