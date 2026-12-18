@@ -101,6 +101,14 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
     Ok(())
 }
 
+/// 演示种子只在三张表**全空**（全新库：无云端快照企业、无场次、无岗位文档）时触发。
+/// 已有任意快照数据时一律不补种：106 的 4 场真实场次可能全部过了 deadline
+/// （按「可预约场次为 0」判会以为缺场次），补种会把 4 场真场次 + 4 场假场次混在一起，
+/// 客户端会看到线上不存在的场次（PR #42 评审 🔴）。演示场次 id 带 `s-demo-` 前缀。
+fn seed_needed(companies: i64, sessions: i64, job_docs: i64) -> bool {
+    companies == 0 && sessions == 0 && job_docs == 0
+}
+
 async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
     let companies: i64 = scalar_i64(
         state,
@@ -108,60 +116,67 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
         vec![],
     )
     .await?;
-    if companies == 0 {
-        for (id, name, booth, industry, city, attendance) in DEMO_COMPANIES {
-            state
-                .db
-                .execute(Statement::from_sql_and_values(
-                    DatabaseBackend::Postgres,
-                    "INSERT INTO companies (id, name, booth_no, industry, city, attendance) \
-                     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
-                    [
-                        (*id).into(),
-                        (*name).into(),
-                        (*booth).into(),
-                        (*industry).into(),
-                        (*city).into(),
-                        (*attendance).into(),
-                    ],
-                ))
-                .await?;
-        }
-        tracing::info!("jobfair: seeded {} demo companies", DEMO_COMPANIES.len());
-    }
-    let now_s = shanghai_now_stamp();
-    let bookable: i64 = scalar_i64(
+    let sessions_total: i64 = scalar_i64(
         state,
-        "SELECT COUNT(*)::bigint AS n FROM appointment_sessions \
-         WHERE COALESCE(status, 'open') = 'open' \
-           AND (deadline IS NULL OR btrim(deadline) = '' OR deadline >= $1)",
-        vec![now_s.into()],
+        "SELECT COUNT(*)::bigint AS n FROM appointment_sessions",
+        vec![],
     )
     .await?;
-    if bookable == 0 {
-        let sessions = upcoming_demo_sessions();
-        let n = sessions.len();
-        for (id, venue, date, slot, capacity, deadline) in sessions {
-            state
-                .db
-                .execute(Statement::from_sql_and_values(
-                    DatabaseBackend::Postgres,
-                    "INSERT INTO appointment_sessions \
-                     (id, venue, date, time_slot, capacity, booked_count, deadline, status) \
-                     VALUES ($1, $2, $3, $4, $5, 0, $6, 'open') ON CONFLICT (id) DO NOTHING",
-                    [
-                        id.into(),
-                        venue.into(),
-                        date.into(),
-                        slot.into(),
-                        capacity.into(),
-                        deadline.into(),
-                    ],
-                ))
-                .await?;
-        }
-        tracing::info!("jobfair: seeded {n} upcoming appointment sessions");
+    // documents 表归 resume-service 建；个别环境还没这张表时按 0 处理（也没有岗位文档）。
+    let job_docs: i64 = scalar_i64(
+        state,
+        "SELECT COUNT(*)::bigint AS n FROM documents WHERE doc_type = 'job'",
+        vec![],
+    )
+    .await
+    .unwrap_or(0);
+    if !seed_needed(companies, sessions_total, job_docs) {
+        tracing::info!(
+            "jobfair: 库内已有数据（companies={companies}, sessions={sessions_total}, job_docs={job_docs}），跳过演示企业与演示场次"
+        );
+        return Ok(());
     }
+    for (id, name, booth, industry, city, attendance) in DEMO_COMPANIES {
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "INSERT INTO companies (id, name, booth_no, industry, city, attendance) \
+                 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+                [
+                    (*id).into(),
+                    (*name).into(),
+                    (*booth).into(),
+                    (*industry).into(),
+                    (*city).into(),
+                    (*attendance).into(),
+                ],
+            ))
+            .await?;
+    }
+    tracing::info!("jobfair: seeded {} demo companies", DEMO_COMPANIES.len());
+    let sessions = upcoming_demo_sessions();
+    let n = sessions.len();
+    for (id, venue, date, slot, capacity, deadline) in sessions {
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "INSERT INTO appointment_sessions \
+                 (id, venue, date, time_slot, capacity, booked_count, deadline, status) \
+                 VALUES ($1, $2, $3, $4, $5, 0, $6, 'open') ON CONFLICT (id) DO NOTHING",
+                [
+                    id.into(),
+                    venue.into(),
+                    date.into(),
+                    slot.into(),
+                    capacity.into(),
+                    deadline.into(),
+                ],
+            ))
+            .await?;
+    }
+    tracing::info!("jobfair: seeded {n} upcoming appointment sessions");
     Ok(())
 }
 
@@ -375,12 +390,28 @@ fn company_for_job<'a>(job: &Value, catalog: &'a [CatalogCompany]) -> Option<&'a
     catalog.iter().find(|c| c.name == name)
 }
 
-/// 招聘会池判定：能落到目录企业，或岗位自带 attendance/boothNo（云端下发的招聘会岗位）。
+/// 字段存在且非空白才算是招聘会标记。106 快照里 5 条 `source=upload` 岗位
+/// 带着**空串** `attendance` / `boothNo`，按「键存在」判真会多算进招聘会池
+/// （3421 vs 106 的 3416，PR #42 评审 D4）。
+fn has_non_blank_text(job: &Value, key: &str) -> bool {
+    job.get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// 招聘会池判定：能落到目录企业，或岗位自带非空的 attendance/boothNo（云端下发的招聘会岗位）。
 fn is_jobfair_job(job: &Value, catalog: &[CatalogCompany]) -> bool {
     company_for_job(job, catalog).is_some()
-        || job.get("attendance").is_some()
-        || job.get("boothNo").is_some()
-        || job.get("booth_no").is_some()
+        || [
+            "attendance",
+            "attendanceType",
+            "attendance_type",
+            "boothNo",
+            "booth_no",
+        ]
+        .iter()
+        .any(|key| has_non_blank_text(job, key))
 }
 
 fn job_attendance(job: &Value, catalog: &[CatalogCompany]) -> String {
@@ -410,6 +441,15 @@ fn attendance_counts(jobs: &[Value], catalog: &[CatalogCompany]) -> (i64, i64) {
     (online_offline, online_only)
 }
 
+/// 缺省分页对齐 106：`/v1/jobs/list`、`/v1/companies/:id/jobs` 不带分页参数时
+/// 都是 page=1&page_size=50（PR #42 评审 D2）。整表拉取必须显式传 `all=1` 或
+/// `page_size=0`（`size=0` 同义），不再靠缺省值分叉。
+const DEFAULT_JOB_PAGE_SIZE: i64 = 50;
+const MAX_JOB_PAGE_SIZE: i64 = 100;
+/// `/v1/jobs/recommend` 的 `limit` 缺省与上限（106 只认 `limit`，且未登录 401）。
+const RECOMMEND_DEFAULT_LIMIT: i64 = 20;
+const RECOMMEND_MAX_LIMIT: i64 = 100;
+
 /// 列表/搜索/企业岗位共用的查询参数（`size` 是 107 与 mock 写法，`page_size` 是 106/三端写法）。
 #[derive(Deserialize, Default)]
 pub(crate) struct JobsWireQuery {
@@ -429,6 +469,48 @@ pub(crate) struct JobsWireQuery {
     pub(crate) page_size: Option<i64>,
     #[serde(default)]
     pub(crate) size: Option<i64>,
+    /// `/v1/jobs/recommend` 的返回条数（缺省 20、上限 100）。
+    #[serde(default)]
+    pub(crate) limit: Option<i64>,
+    /// 显式整表拉取：`all=1`（与 `page_size=0` / `size=0` 等价，写入契约）。
+    #[serde(default)]
+    pub(crate) all: String,
+}
+
+fn env_flag(raw: &str) -> bool {
+    matches!(raw.trim(), "1" | "true" | "TRUE" | "yes")
+}
+
+/// 是否显式要求整表返回（`all=1` / `page_size=0` / `size=0`）。
+fn wants_full_list(q: &JobsWireQuery) -> bool {
+    env_flag(&q.all)
+        || matches!(q.page_size, Some(n) if n <= 0)
+        || matches!(q.size, Some(n) if n <= 0)
+}
+
+/// 分页计划：返回 `(start, take, size)`。缺省 page=1&page_size=50（对齐 106）；
+/// 显式整表拉取时 `start=0`、`take=total`、`size=total`。
+fn paging_plan(q: &JobsWireQuery, total: usize) -> (usize, usize, i64) {
+    if wants_full_list(q) {
+        return (0, total, total.max(1) as i64);
+    }
+    let page = q.page.unwrap_or(1).max(1);
+    let size = q
+        .page_size
+        .or(q.size)
+        .unwrap_or(DEFAULT_JOB_PAGE_SIZE)
+        .clamp(1, MAX_JOB_PAGE_SIZE);
+    let start = ((page - 1).saturating_mul(size)).max(0) as usize;
+    (start, size as usize, size)
+}
+
+/// `/v1/jobs/recommend` 的返回条数：`limit` 优先，兼容 `page_size` / `size` 别名。
+fn recommend_limit(q: &JobsWireQuery) -> i64 {
+    q.limit
+        .or(q.page_size)
+        .or(q.size)
+        .unwrap_or(RECOMMEND_DEFAULT_LIMIT)
+        .clamp(1, RECOMMEND_MAX_LIMIT)
 }
 
 /// 当前用户的岗位收藏与已投递（未登录游客返回两个空集）。
@@ -541,9 +623,9 @@ fn enrich_job(
 /// 岗位列表 / 搜索 / 企业岗位的共用实现。
 ///
 /// · `scope = Some(company)`：只看该企业的岗位（企业 → 岗位联动）；
-/// · `q.scene == "jobfair"`：只看招聘会池（能落到目录企业或自带 attendance/boothNo），
+/// · `q.scene == "jobfair"`：只看招聘会池（能落到目录企业，或自带非空 attendance/boothNo），
 ///   不带 scene 时与职位库原行为一致（全库最新岗位）；
-/// · 显式给了 page/page_size/size 才切片，不带分页参数仍返回全部（107 职位库整表拉取兼容）；
+/// · 分页缺省对齐 106（page=1&page_size=50）；整表拉取需显式 `all=1` / `page_size=0`；
 /// · counts 按过滤前的池统计（mock 契约口径），favorite/applied 按当前登录人补齐。
 async fn build_jobs_payload(
     state: &AppState,
@@ -583,23 +665,10 @@ async fn build_jobs_payload(
         })
         .collect();
     let total = filtered.len();
-    let paged = q.page.is_some() || q.page_size.is_some() || q.size.is_some();
+    let full = wants_full_list(q);
     let page = q.page.unwrap_or(1).max(1);
-    let size = match q.page_size.or(q.size) {
-        Some(s) => s.clamp(1, 100),
-        None if paged => 20,
-        None => total.max(1) as i64,
-    };
-    let start = if paged {
-        ((page - 1).saturating_mul(size)).max(0) as usize
-    } else {
-        0
-    };
-    let slice: Vec<Value> = if paged {
-        filtered.into_iter().skip(start).take(size as usize).collect()
-    } else {
-        filtered
-    };
+    let (start, take, size) = paging_plan(q, total);
+    let slice: Vec<Value> = filtered.into_iter().skip(start).take(take).collect();
     let (favs, applied) = personal_marks(state, principal).await;
     let jobs: Vec<Value> = slice
         .into_iter()
@@ -609,7 +678,7 @@ async fn build_jobs_payload(
             job
         })
         .collect();
-    let has_more = if paged { start + jobs.len() < total } else { false };
+    let has_more = !full && start + jobs.len() < total;
     Ok(json!({
         "jobs": jobs,
         "total": total,
@@ -621,7 +690,7 @@ async fn build_jobs_payload(
     }))
 }
 
-/// `GET /v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 与 `/v1/jobs/recommend` 共用入口。
+/// `GET /v1/jobs/list`、`/v1/jobs` 共用入口（`/v1/jobs/search` 走 `search_jobs`）。
 /// 原先 routes.rs 里的 list/search 只回 `{jobs,total}` 且不认分页/招聘会池，
 /// 招聘会页带 `scene=jobfair&page=&page_size=` 打过来时等于没生效。
 pub(crate) async fn list_jobs(
@@ -633,6 +702,42 @@ pub(crate) async fn list_jobs(
         Ok(p) => p,
         Err(r) => return r,
     };
+    match build_jobs_payload(&state, &principal, &q, None).await {
+        Ok(payload) => Json(payload).into_response(),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    }
+}
+
+/// `GET /v1/jobs/search`：106 忽略分页参数、一次回全部命中（`{jobs,total}`）。
+/// 本实现同样不分页（传了 `page_size` 也忽略），只在 106 形状上多带
+/// `counts/page/size/page_size/has_more`（超集，旧消费方只读 `jobs`/`total` 不受影响）。
+pub(crate) async fn search_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(mut q): Query<JobsWireQuery>,
+) -> Response {
+    q.all = "1".into();
+    list_jobs(State(state), headers, Query(q)).await
+}
+
+/// `GET /v1/jobs/recommend`：必须登录（对齐 106，未登录 401 `unauthorized`），
+/// `limit` 真正生效（缺省 20、上限 100，兼容 `page_size`/`size`）。
+/// 本地没有云端撮合模型，按职位库（可带 `scene`/`attendance`/`q` 过滤）返回前 `limit` 条。
+pub(crate) async fn recommend_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<JobsWireQuery>,
+) -> Response {
+    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let limit = recommend_limit(&q);
+    let mut q = q;
+    q.all.clear();
+    q.page = Some(1);
+    q.page_size = Some(limit);
+    q.size = Some(limit);
     match build_jobs_payload(&state, &principal, &q, None).await {
         Ok(payload) => Json(payload).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
@@ -1484,8 +1589,7 @@ fn past_deadline(deadline: &str) -> bool {
     if deadline.len() < 16 {
         return false;
     }
-    let now = chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
-    let now_s = now.format("%Y-%m-%d %H:%M").to_string();
+    let now_s = shanghai_now_stamp();
     deadline < now_s.as_str()
 }
 
@@ -1772,8 +1876,9 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        appointment_record_json, normalize_doc, normalize_role, past_deadline, score_doc,
-        session_label_of, upcoming_demo_sessions,
+        appointment_record_json, is_jobfair_job, normalize_doc, normalize_role, paging_plan,
+        past_deadline, recommend_limit, score_doc, seed_needed, session_label_of,
+        upcoming_demo_sessions, CatalogCompany, JobsWireQuery,
     };
     use serde_json::json;
 
@@ -1878,5 +1983,113 @@ mod tests {
     #[test]
     fn yesterday_deadline_is_closed() {
         assert!(past_deadline("2020-01-01 18:00"));
+    }
+
+    /// PR #42 评审 🔴：106 的 4 场真实场次全过期（无一场可预约），旧逻辑按
+    /// 「可预约场次为 0」补种 4 场 demo，导致 sessions 返回 8 场。现在只要任意一张表
+    /// 有数据（企业 / 场次 / 岗位文档）就完全不灌演示数据。
+    #[test]
+    fn demo_seed_only_when_all_tables_are_empty() {
+        assert!(seed_needed(0, 0, 0));
+        assert!(!seed_needed(929, 0, 0));
+        assert!(!seed_needed(0, 4, 0));
+        assert!(!seed_needed(0, 0, 3416));
+        assert!(!seed_needed(0, 4, 3416));
+    }
+
+    fn catalog_with_company() -> Vec<CatalogCompany> {
+        vec![CatalogCompany {
+            id: "c-1".into(),
+            name: "深圳市人力资源服务有限公司".into(),
+            booth_no: "A001".into(),
+            attendance: "online_offline".into(),
+        }]
+    }
+
+    /// PR #42 评审 D4：106 快照里 5 条 upload 岗位带空串 attendance/boothNo，
+    /// 按「键存在」判真会多算进招聘会池（3421 vs 3416）。改为非空判定。
+    #[test]
+    fn blank_jobfair_markers_do_not_enter_pool() {
+        let catalog = catalog_with_company();
+        let upload_job = json!({
+            "id": "upload-1",
+            "title": "自传岗位",
+            "source": "upload",
+            "attendance": "",
+            "boothNo": "   ",
+            "company": "未登记公司",
+        });
+        assert!(!is_jobfair_job(&upload_job, &catalog));
+
+        let by_company = json!({"id": "j-1", "companyId": "c-1", "title": "前端"});
+        assert!(is_jobfair_job(&by_company, &catalog));
+
+        let with_attendance = json!({"id": "j-2", "attendance": "online_only", "title": "后端"});
+        assert!(is_jobfair_job(&with_attendance, &catalog));
+    }
+
+    /// PR #42 评审 D2：`/v1/jobs/list`、`/v1/companies/:id/jobs` 缺省对齐 106 的
+    /// page=1&page_size=50；整表拉取改走显式 `all=1` / `page_size=0`。
+    #[test]
+    fn jobs_list_defaults_to_fifty_per_page() {
+        let default_q = JobsWireQuery::default();
+        assert_eq!(paging_plan(&default_q, 3421), (0, 50, 50));
+
+        let page2 = JobsWireQuery {
+            page: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&page2, 3421), (50, 50, 50));
+
+        let size_alias = JobsWireQuery {
+            size: Some(20),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&size_alias, 3421), (0, 20, 20));
+
+        let zero_size = JobsWireQuery {
+            page_size: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&zero_size, 3421), (0, 3421, 3421));
+
+        let all_flag = JobsWireQuery {
+            all: "1".into(),
+            page: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&all_flag, 3421), (0, 3421, 3421));
+
+        let capped = JobsWireQuery {
+            page_size: Some(500),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&capped, 3421), (0, 100, 100));
+    }
+
+    /// PR #42 评审 D5：`/v1/jobs/recommend` 的 `limit` 要真正生效（缺省 20、上限 100）。
+    #[test]
+    fn recommend_limit_defaults_and_caps() {
+        assert_eq!(recommend_limit(&JobsWireQuery::default()), 20);
+        let three = JobsWireQuery {
+            limit: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(recommend_limit(&three), 3);
+        let alias = JobsWireQuery {
+            size: Some(7),
+            ..Default::default()
+        };
+        assert_eq!(recommend_limit(&alias), 7);
+        let huge = JobsWireQuery {
+            limit: Some(500),
+            ..Default::default()
+        };
+        assert_eq!(recommend_limit(&huge), 100);
+        let zero = JobsWireQuery {
+            limit: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(recommend_limit(&zero), 1);
     }
 }

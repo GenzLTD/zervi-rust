@@ -35,7 +35,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/jobs/jd-deep-match",
             axum::routing::post(jd_deep_match),
         )
-        .route("/v1/jobs/search", get(list_jobs))
+        .route("/v1/jobs/search", get(crate::jobfair::search_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
         .route("/v1/jobs", get(list_jobs))
@@ -73,7 +73,8 @@ async fn auth(state: &AppState, headers: &HeaderMap, mode: AuthMode) -> Result<P
 }
 
 /// `/v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 都走招聘会 wire（scene/attendance/分页/计数）。
-/// 不带分页参数时仍返回全量 `{jobs,total,...}`，107 职位库整表拉取不受影响。
+/// 分页缺省对齐 106：page=1&page_size=50；整表拉取显式传 `all=1` 或 `page_size=0`
+/// （`/v1/jobs/search` 与 106 一致，忽略分页一次回全部命中）。
 async fn list_jobs(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -82,8 +83,14 @@ async fn list_jobs(
     crate::jobfair::list_jobs(State(state), headers, Query(q)).await
 }
 
-async fn recommend_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    list_jobs(State(state), headers, Query(Default::default())).await
+/// `GET /v1/jobs/recommend`：登录必需（未登录 401）+ `limit` 生效（缺省 20、上限 100）。
+/// 原先复用 `list_jobs` + `Query::default()`，既免登录又把 `limit` 丢了（PR #42 评审 🔴）。
+async fn recommend_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<crate::jobfair::JobsWireQuery>,
+) -> Response {
+    crate::jobfair::recommend_jobs(State(state), headers, Query(q)).await
 }
 
 async fn job_detail(

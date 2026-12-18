@@ -15,6 +15,8 @@
 #   - api-gateway   ：check + test
 #   - resume-service：check（2026-10-30 加入。此前该服务的改动远端零编译门禁，
 #                     expires_at 后台清扫（PR #36）就是在这个空门下合入的）
+#   - job-service   ：check + test（2026-12-17 加入，PR #42 评审 #8。该服务此前
+#                     新增了 1800+ 行招聘会代码与单测，但编译/测试断了在 PR 上看不到）
 #
 # 本次刻意不纳入的门禁（避免引入「出生即长期红」的假门禁）：
 #   - `cargo fmt --all --check`：现有代码非 fmt-clean（实测 59 行差异，含 api-gateway/src/tatha.rs）
@@ -53,6 +55,24 @@ jobs:
 
       - name: cargo test -p api-gateway --locked
         run: cargo test -p api-gateway --locked
+
+  job-service:
+    name: job-service (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: cargo check -p job-service --locked
+        run: cargo check -p job-service --locked
+
+      - name: cargo test -p job-service --locked
+        run: cargo test -p job-service --locked
 
   resume-service:
     name: resume-service (check)

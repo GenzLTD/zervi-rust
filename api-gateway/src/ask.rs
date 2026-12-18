@@ -5,6 +5,11 @@
 //! 这里全部认，优先级 query > question > message > q；响应读 `answer` / `sources`。
 //! 本机 Ollama 在则用它；连不上就用底座上的简短答复，不再把这条打到 looma 或 Tatha。
 //! 必须带本仓库签发的登录 token，避免匿名打满本机模型。
+//!
+//! 单端差异（已登记 `contracts/jobs/MATRIX.md` 五·A1，PR #42 评审）：106 线上 `/v1/ask`
+//! 是 `@optional_auth` + `@require_consent("ask_rag")` + `consume_with_boost(RESOURCE_ASK)`
+//! 并走 RAG（`sources` 非空）；这里定位本地 dev 替身，只校验登录 token（`bearer_sub`），
+//! 不校验 `ask_rag` consent、不计每日配额，`sources` 恒为空。走生产路径前需补 consent + 配额 + RAG。
 
 use axum::{
     extract::State,

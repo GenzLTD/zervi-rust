@@ -44,3 +44,28 @@
 ## 四、P1 决议（2026-12-13 拍板，2026-12-14 落契约）
 
 - **resume_id 跨后端域**：已拍板 **A**——后端加 `external_id = sha256(owner + markdown)` 映射，两端 ingest 返回且接受、match/jd-match/application 按 external_id 解析。**契约已落**：`resume_identity.v1.json`（公式钉死 zervi-rust 既有 `content_fp`；ingest/upload 幂等 + duplicate=true；match/jd-match/application 接受 `resume_external_id`；跨后端同值不在承诺内，跨源仍按 B 重传）。**A 落地前** runner/前端一律按 B 语义实现（切源重传，404 → 引导重新上传），A 合入后 runner 自动受益不返工。
+
+## 五、本地终端栈 vs 106 线上：招聘会 / 网关接口偏离登记（PR #42 评审，2026-12-17）
+
+> 评审以 106 生产 `api.szbolent.com`（`5260799`）全量快照（929 企业 / 3421 岗位 / 4 场次）
+> 灌本地 PG 后逐接口对拍。下表把「已对齐」与「有意保留的偏离」登记为契约判据真源，
+> 三端/对拍 runner 按此裁决（标 ✅ 已对齐；标 📝 有意偏离，以本仓为准）。
+>
+> 已修阻断项：D4（`is_jobfair_job` 非空判定）、D5（`/v1/jobs/recommend` 鉴权 + `limit`）、
+> S1（演示种子与 106 快照混库）、CI 门禁（`job-service` 加入 `.github/workflows/ci.yml`）。
+
+| 编号 | 端点 / 行为 | 106 线上 | 本仓（zervi-rust 本地栈） | 裁决 |
+|---|---|---|---|---|
+| D1 | `GET /v1/companies` 关键词 | 只认 `q`，忽略 `keyword` | `q` 与 `keyword` 都认（mock 契约发 `keyword`；三端发 `q`） | 📝 兼容别名，对外契约仍以 `q` 为准 |
+| D2 | `/v1/jobs/list`、`/v1/companies/:id/jobs` 分页缺省 | `page=1&page_size=50`，`has_more=true` | 已对齐：缺省 `page=1&page_size=50` | ✅ 已对齐 |
+| D2b | 整表拉取 | 无此概念 | 显式 `all=1` 或 `page_size=0`（`size=0` 同义）才返回全量；缺省不再返回全量（原「107 整表拉」需带显式参数） | 📝 写入契约：整表拉取必须显式 |
+| D3 | `GET /v1/jobs/search` | 忽略分页，一次回全部命中 `{jobs,total}` | 同样忽略分页（`page_size` 等被忽略，返回全部命中）；响应在 `{jobs,total}` 上多 `counts/page/size/page_size/has_more`（超集，旧消费方只读 `jobs/total`） | ✅ 行为对齐，形状为超集 |
+| D4 | `scene=jobfair` 的 `counts.online_offline` | 3416（排除 5 条 `source=upload` 无企业岗） | `is_jobfair_job` 改为非空判定（空串 `attendance`/`boothNo` 不算），同口径排除 upload 岗 → 3416 | ✅ 已对齐 |
+| D5 | `GET /v1/jobs/recommend` | 未登录 401 `unauthorized`；认 `limit` | 已对齐：`AuthMode::Required`（未登录 401）；`limit` 生效，缺省 20、上限 100（兼容 `size`/`page_size`） | ✅ 已对齐 |
+| D6 | 场次 `closed` | 只看 `status != 'open'`（过期场次仍 `closed=false`） | `status != 'open' \|\| past_deadline(deadline)`（过期即 `closed=true`，与预约截止校验一致） | 📝 有意偏离，三端按 `closed` 渲染以本仓为准；待 106 跟进 |
+| D7 | 预约校验 | `id_type`/`id_number` 必填；重复 409 `already_booked`；不校验 deadline；证件号落库 | 证件选填（填了校验 4–32 位）；重复预约 200 幂等 `{record, already_booked:true}`（先于截止校验）；校验 deadline → 409 `session_closed`；证件号不落库不回显 | 📝 有意偏离（隐私正向），待产品确认口径；当前以本仓为准 |
+| A1 | `POST /v1/ask` | `@optional_auth` + `@require_consent("ask_rag")` + `consume_with_boost(RESOURCE_ASK)`，走 RAG（`sources` 非空） | 本地 dev 替身：只校验本仓登录 token（`bearer_sub`，未登录 401），不校验 `ask_rag` consent、不计每日配额、`sources` 恒为空；Ollama 不在则回本地模板答复 | 📝 单端差异（本地 dev 替身）；生产路径需补 consent + 配额 + RAG |
+| S1 | 演示企业 / 演示场次种子 | 无（快照即数据） | `JOBFAIR_SEED_DEMO=1` 或 `ZERVI_DEV_AUTH=1` 时，仅当 `companies` / `appointment_sessions` / `documents(doc_type='job')` **三表全空**才灌 7 家演示企业 + 4 场 `s-demo-*` 场次；已有任意快照数据一律不补种 | ✅ 已对齐（不会与 106 真数据混库） |
+| S2 | 106 快照导入脚本 | — | `scripts/jobfair-import-106.*`（拉 `/v1/companies`、`/v1/jobs/list?scene=jobfair`、`/v1/appointments/sessions` 幂等 UPSERT，`--shift-sessions` 本地平移过期场次） | 后续小 PR（评审 `:28` 建议，本次不改数据演示链路） |
+| P1 | `5d90a8a`（`rust-toolchain.toml` + CI pin 1.99.1） | — | 单独摘出合 main，修 main 自 12-13 起的连续 CI failure | 仓库级事项，不随 #42 代码改动；main 现状已复核实为 failure |
+
