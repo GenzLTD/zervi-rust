@@ -351,7 +351,13 @@ async fn load_user(
             })?;
         match matches.len() {
             1 => {
-                let user = matches.into_iter().next().expect("len == 1");
+                let Some(user) = matches.into_iter().next() else {
+                    return Err(Box::new(fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "identity: email 命中行在取出时消失".to_string(),
+                    )));
+                };
                 let user_id = user.id.clone();
                 let mut active: users::ActiveModel = user.into();
                 active.supabase_uid = Set(Some(claims.sub.clone()));
