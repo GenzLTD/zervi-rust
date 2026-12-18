@@ -186,7 +186,10 @@ pub async fn sweep_once(state: &AppState) -> SweepStats {
             }
         }
 
-        cursor = *ids.last().expect("ids 非空已在上方判过");
+        let Some(&last) = ids.last() else {
+            break;
+        };
+        cursor = last;
         if (ids.len() as i64) < BATCH {
             break; // 本批不满，说明已到候选集尾部
         }

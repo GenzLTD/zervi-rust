@@ -57,7 +57,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Utc};
 use common::entities::{apple_iap_transactions, iap_subscriptions, users};
 use common::looma::{fail, resolve_principal_with, AppState, AuthMode, Principal, Provision};
 use sea_orm::entity::prelude::DateTimeWithTimeZone;
@@ -710,7 +710,7 @@ fn now_ts() -> DateTimeWithTimeZone {
 fn ms_to_ts(ms: i64) -> DateTimeWithTimeZone {
     DateTime::<Utc>::from_timestamp_millis(ms)
         .unwrap_or_default()
-        .with_timezone(&FixedOffset::east_opt(0).expect("valid offset"))
+        .fixed_offset()
 }
 
 // ============================================================

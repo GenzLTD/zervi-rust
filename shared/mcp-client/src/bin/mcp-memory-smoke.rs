@@ -26,7 +26,7 @@ struct Args {
 }
 
 impl Args {
-    fn parse() -> Self {
+    fn parse() -> Result<Self, String> {
         let mut a = Self {
             program: "python".into(),
             module: "cortex_mcp.server".into(),
@@ -37,31 +37,44 @@ impl Args {
         };
         let mut it = std::env::args().skip(1);
         while let Some(flag) = it.next() {
-            let mut val = || it.next().unwrap_or_else(|| panic!("{flag} 缺少取值"));
+            let val = it.next().ok_or_else(|| format!("{flag} 缺少取值"))?;
             match flag.as_str() {
-                "--program" => a.program = val(),
-                "--module" => a.module = val(),
-                "--cwd" => a.cwd = Some(val()),
-                "--recall-timeout-ms" => a.recall_timeout_ms = val().parse().expect("需为数字"),
-                "--write-timeout-ms" => a.write_timeout_ms = val().parse().expect("需为数字"),
+                "--program" => a.program = val,
+                "--module" => a.module = val,
+                "--cwd" => a.cwd = Some(val),
+                "--recall-timeout-ms" => {
+                    a.recall_timeout_ms = val
+                        .parse()
+                        .map_err(|_| format!("{flag} 需为数字，收到 {val}"))?;
+                }
+                "--write-timeout-ms" => {
+                    a.write_timeout_ms = val
+                        .parse()
+                        .map_err(|_| format!("{flag} 需为数字，收到 {val}"))?;
+                }
                 // KEY=VALUE，可重复；用于注入 CORTEX_DATABASE_URL 等
                 "--env" => {
-                    let kv = val();
-                    let (k, v) = kv
+                    let (k, v) = val
                         .split_once('=')
-                        .unwrap_or_else(|| panic!("--env 需要 KEY=VALUE，收到 {kv}"));
+                        .ok_or_else(|| format!("--env 需要 KEY=VALUE，收到 {val}"))?;
                     a.env.push((k.to_string(), v.to_string()));
                 }
-                other => panic!("未知参数 {other}"),
+                other => return Err(format!("未知参数 {other}")),
             }
         }
-        a
+        Ok(a)
     }
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let args = Args::parse();
+    let args = match Args::parse() {
+        Ok(args) => args,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let mut spec = McpServerSpec::python_module(args.program.clone(), args.module.clone());
     if let Some(cwd) = &args.cwd {

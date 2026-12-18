@@ -45,16 +45,16 @@ async fn main() -> anyhow::Result<()> {
     // 连接数据库（独立的adirp_auth数据库）
     let db = sea_orm::Database::connect(&config.database_url)
         .await
-        .expect("Failed to connect to database");
+        .map_err(|e| anyhow::anyhow!("Failed to connect to database: {e}"))?;
 
     tracing::info!("✅ Connected to database: adirp_auth");
 
     // 连接Redis
-    let redis_client =
-        redis::Client::open(config.redis_url.as_str()).expect("Failed to create Redis client");
+    let redis_client = redis::Client::open(config.redis_url.as_str())
+        .map_err(|e| anyhow::anyhow!("Failed to create Redis client: {e}"))?;
     let redis = ConnectionManager::new(redis_client)
         .await
-        .expect("Failed to connect to Redis");
+        .map_err(|e| anyhow::anyhow!("Failed to connect to Redis: {e}"))?;
 
     tracing::info!("✅ Connected to Redis");
 

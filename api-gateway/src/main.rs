@@ -60,7 +60,7 @@ struct AppState {
 /// 一致性缺口，收敛方案待定，勿假定两边会自动同步。**
 const LOOMA_LEGACY_PORT: u16 = 5200;
 
-fn app() -> Router {
+fn app() -> anyhow::Result<Router> {
     // 创建状态
     //
     // ⚠️ `reqwest` 默认会读取环境变量 `HTTP_PROXY` / `HTTPS_PROXY`，
@@ -77,7 +77,7 @@ fn app() -> Router {
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(360))
         .build()
-        .expect("failed to build reqwest client");
+        .map_err(|e| anyhow::anyhow!("failed to build reqwest client: {e}"))?;
 
     let state = AppState {
         http_client,
@@ -305,7 +305,7 @@ fn app() -> Router {
         router
     };
 
-    router.layer(cors).with_state(state)
+    Ok(router.layer(cors).with_state(state))
 }
 
 #[tokio::main]
@@ -328,7 +328,7 @@ async fn main() -> anyhow::Result<()> {
         info!("🔑 本地开发账号体系已启用：/v1/auth/register|login|me|wechat、game profile、profile_share（生产请用 Supabase Auth）");
     }
 
-    let app = app();
+    let app = app()?;
 
     // 启动服务器（默认 3333；GATEWAY_PORT 可覆盖，Windows 保留端口冲突时用）
     let port: u16 = std::env::var("GATEWAY_PORT")
@@ -833,7 +833,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let resp = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -855,7 +855,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let client = reqwest::Client::new();
 
         let r = client
@@ -894,7 +894,7 @@ mod tests {
         )
         .unwrap();
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header("authorization", format!("Bearer {}", tok))
@@ -912,7 +912,7 @@ mod tests {
         let upstream = spawn(echo_router()).await;
         std::env::set_var("TATHA_BASE_URL", &upstream);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/mbti", gw))
             .body(r#"{"text":"独立思考，注重逻辑和计划"}"#)
@@ -955,7 +955,7 @@ mod tests {
         let _g = ENV_LOCK.lock().await;
         std::env::set_var("JWT_SECRET", ASK_SECRET);
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .json(&json!({"query": "怎么准备简历"}))
@@ -972,7 +972,7 @@ mod tests {
         std::env::remove_var("TATHA_BASE_URL");
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let token = looma_token();
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
@@ -992,7 +992,7 @@ mod tests {
     async fn ask_rejects_empty_query() {
         let _g = ENV_LOCK.lock().await;
         let token = looma_token();
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
@@ -1009,7 +1009,7 @@ mod tests {
         let _g = ENV_LOCK.lock().await;
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let token = looma_token();
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
@@ -1038,7 +1038,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1065,7 +1065,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1093,7 +1093,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let client = reqwest::Client::new();
 
         // 先用合法 kid 拉一次，填充缓存并推进 last_attempt_at
@@ -1141,7 +1141,7 @@ mod tests {
         std::env::remove_var("GATEWAY_JWKS_URL");
         std::env::remove_var("TATHA_BASE_URL");
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(

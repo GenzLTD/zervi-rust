@@ -47,7 +47,7 @@ async fn main() -> anyhow::Result<()> {
     // 连接数据库（独立的adirp_user数据库）
     let db = sea_orm::Database::connect(&config.database_url)
         .await
-        .expect("Failed to connect to database");
+        .map_err(|e| anyhow::anyhow!("Failed to connect to database: {e}"))?;
 
     tracing::info!("✅ Connected to database: adirp_user");
 

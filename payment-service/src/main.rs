@@ -11,7 +11,7 @@ use common::looma::AppState;
 use payment_service::routes;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -22,15 +22,16 @@ async fn main() {
 
     let state = AppState::connect()
         .await
-        .expect("database connect failed (check DATABASE_URL)");
+        .map_err(|e| format!("database connect failed (check DATABASE_URL): {e}"))?;
 
     let port = std::env::var("PAYMENT_PORT").unwrap_or_else(|_| "3009".to_string());
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
         .await
-        .expect("bind failed");
+        .map_err(|e| format!("bind failed: {e}"))?;
 
     tracing::info!("payment-service listening on 0.0.0.0:{port}");
     axum::serve(listener, routes::router(state))
         .await
-        .expect("server error");
+        .map_err(|e| format!("server error: {e}"))?;
+    Ok(())
 }
