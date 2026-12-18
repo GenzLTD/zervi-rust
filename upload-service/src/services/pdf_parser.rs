@@ -11,6 +11,10 @@ pub struct PdfParser;
 
 impl PdfParser {
     /// 解析PDF文件
+    ///
+    /// # Errors
+    ///
+    /// PDF 无法读取或解析时返回错误。
     pub async fn parse_pdf(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         tracing::info!("📄 开始解析PDF: {:?}", file_path);
 
@@ -68,6 +72,10 @@ impl PdfParser {
     }
 
     /// 解析DOCX文件
+    ///
+    /// # Errors
+    ///
+    /// 文件无法读取或 DOCX 无法解析时返回错误。
     pub async fn parse_docx(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         tracing::info!("📄 开始解析DOCX: {:?}", file_path);
 
@@ -119,6 +127,10 @@ impl PdfParser {
     }
 
     /// 统一解析入口
+    ///
+    /// # Errors
+    ///
+    /// 缺少扩展名、格式不受支持（含 `.doc`），或对应解析器失败时返回错误。
     pub async fn parse(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         let extension = file_path
             .extension()
@@ -142,6 +154,10 @@ impl PdfParser {
     }
 
     /// 解析Excel文件 (.xlsx, .xls)
+    ///
+    /// # Errors
+    ///
+    /// 工作簿无法打开时返回错误。
     pub async fn parse_excel(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         tracing::info!("📊 开始解析Excel: {:?}", file_path);
 
@@ -230,6 +246,10 @@ impl PdfParser {
     }
 
     /// 解析HTML文件
+    ///
+    /// # Errors
+    ///
+    /// HTML 文件无法读取时返回错误。
     pub async fn parse_html(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         tracing::info!("🌐 开始解析HTML: {:?}", file_path);
 
@@ -297,6 +317,10 @@ impl PdfParser {
     }
 
     /// 解析Markdown文件
+    ///
+    /// # Errors
+    ///
+    /// 文件无法读取，或清理用正则无法编译时返回错误。
     pub async fn parse_markdown(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         tracing::info!("📝 开始解析Markdown: {:?}", file_path);
 
@@ -326,6 +350,10 @@ impl PdfParser {
     }
 
     /// 解析纯文本文件
+    ///
+    /// # Errors
+    ///
+    /// 文本文件无法读取时返回错误。
     pub async fn parse_text(file_path: &Path) -> Result<ParsedDocument, anyhow::Error> {
         tracing::info!("📄 开始解析文本文件: {:?}", file_path);
 

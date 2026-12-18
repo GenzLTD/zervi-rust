@@ -402,6 +402,10 @@ async fn verify_bearer(authorization: Option<&HeaderValue>) -> Option<GatewayCla
 /// `/v1/ask` 与 `/api/v1/slice/*` 共用这一个判定点：终端里任何需要 `actor_sub`
 /// 的下游（memory、job_match）都从这里取身份，不各自解析 token。
 /// 成功返回 `(uid_hash, tier)`；失败返回可直接回写的 401 响应。
+///
+/// # Errors
+///
+/// 缺少 bearer、token 无效、缺少 `sub` 或 `sub` 非法时返回 401 响应。
 pub(crate) async fn authenticate_and_stamp(
     req: &mut Request,
 ) -> Result<(String, &'static str), Box<Response>> {

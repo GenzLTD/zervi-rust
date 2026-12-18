@@ -6,6 +6,10 @@ use crate::services::deepseek_client::{ExtractedPoetryProfile, ExtractedResumeIn
 #[async_trait::async_trait]
 pub trait LlmClient: Send + Sync {
     /// 提取简历信息
+    ///
+    /// # Errors
+    ///
+    /// 实现方在模型调用失败或响应无法解析为简历结构时返回错误。
     async fn extract_resume_info(
         &self,
         document_text: &str,
@@ -16,6 +20,10 @@ pub trait LlmClient: Send + Sync {
     /// 默认实现**忽略** `memory_block`，直接转发到 `extract_resume_info` ——
     /// 进程内 GGUF 实现不参与记忆注入，这样加这条能力不用改它。
     /// 只有走 Ollama 协议的 `DeepSeekClient` 覆写它，把记忆拼进 prompt 开头。
+    ///
+    /// # Errors
+    ///
+    /// 实现方在模型调用失败或响应无法解析为简历结构时返回错误。默认实现把错误原样传给 [`Self::extract_resume_info`]。
     async fn extract_resume_info_with_memory(
         &self,
         document_text: &str,
@@ -26,12 +34,20 @@ pub trait LlmClient: Send + Sync {
     }
 
     /// 提取诗人档案信息
+    ///
+    /// # Errors
+    ///
+    /// 实现方在模型调用失败或响应无法解析为诗人档案时返回错误。
     async fn extract_poetry_profile(
         &self,
         document_text: &str,
     ) -> Result<ExtractedPoetryProfile, anyhow::Error>;
 
     /// 质量评分
+    ///
+    /// # Errors
+    ///
+    /// 实现方在模型调用失败或响应无法解析为质量评分时返回错误。
     async fn score_quality(
         &self,
         extracted_info: &ExtractedResumeInfo,

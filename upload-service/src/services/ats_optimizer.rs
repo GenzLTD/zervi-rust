@@ -13,6 +13,10 @@ impl AtsOptimizer {
     }
 
     /// ATS兼容性分析
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或分析结果 JSON 无法解析时返回错误。
     pub async fn analyze_ats_compatibility(
         &self,
         resume_text: &str,

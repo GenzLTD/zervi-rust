@@ -22,6 +22,10 @@
 use serde::Deserialize;
 
 /// 把 `null` 反序列化为 `T::default()`；非 null 时正常解析。
+///
+/// # Errors
+///
+/// 底层反序列化失败时返回反序列化器错误。JSON `null` 本身不报错。
 pub fn null_to_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,

@@ -20,6 +20,10 @@ pub struct AuthService;
 
 impl AuthService {
     /// 发送验证码
+    ///
+    /// # Errors
+    ///
+    /// 验证码写入 Redis 失败时返回错误。
     pub async fn send_code(
         redis: &mut redis::aio::ConnectionManager,
         request: SendCodeRequest,
@@ -42,6 +46,10 @@ impl AuthService {
     }
 
     /// 验证码登录
+    ///
+    /// # Errors
+    ///
+    /// 验证码缺失或不匹配时返回无效验证码；Redis、数据库或 JWT 签发失败时返回对应错误。
     pub async fn login_by_code(
         db: &DatabaseConnection,
         redis: &mut redis::aio::ConnectionManager,
@@ -108,6 +116,10 @@ impl AuthService {
     }
 
     /// 密码登录
+    ///
+    /// # Errors
+    ///
+    /// 用户不存在或密码错误时返回无效凭证；账号不可用时返回禁止；数据库或 JWT 签发失败时返回对应错误。
     pub async fn login_by_password(
         db: &DatabaseConnection,
         jwt_service: &JwtService,
@@ -155,6 +167,10 @@ impl AuthService {
     }
 
     /// 注册
+    ///
+    /// # Errors
+    ///
+    /// 验证码缺失或不匹配时返回无效验证码；手机号已注册时返回冲突；哈希、数据库或 JWT 签发失败时返回对应错误。
     pub async fn register(
         db: &DatabaseConnection,
         redis: &mut redis::aio::ConnectionManager,

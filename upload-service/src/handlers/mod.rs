@@ -32,6 +32,10 @@ pub use optimize_handler::{
 // };
 
 /// 单文件上传（Phase 2增强：同步分类和解析）
+///
+/// # Errors
+///
+/// multipart 无法解析、缺少文件名或读取失败时返回请求错误；上传或文档处理失败时返回对应服务错误。
 pub async fn upload_single(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -348,6 +352,10 @@ pub async fn upload_single(
 }
 
 /// 获取文件列表
+///
+/// # Errors
+///
+/// 查询用户上传列表失败时返回数据库或存储错误。
 pub async fn list_uploads(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -358,6 +366,10 @@ pub async fn list_uploads(
 }
 
 /// 获取文件详情
+///
+/// # Errors
+///
+/// 文件不存在时返回未找到；无权访问时返回禁止；查询失败时返回数据库错误。
 pub async fn get_upload(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -370,6 +382,10 @@ pub async fn get_upload(
 }
 
 /// 删除文件
+///
+/// # Errors
+///
+/// 文件不存在时返回未找到；无权删除时返回禁止；存储或数据库删除失败时返回错误。
 pub async fn delete_upload(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

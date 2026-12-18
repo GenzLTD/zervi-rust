@@ -108,6 +108,10 @@ impl MemoryLayer {
     }
 
     /// 检索记忆。`Err` = 跳过原因（未启用 / 超时 / 调用失败 / 子进程已死）。
+    ///
+    /// # Errors
+    ///
+    /// 记忆层未启用、子进程已退出，或 MCP 检索失败时返回跳过原因字符串。
     pub async fn recall(
         &self,
         query: &str,
@@ -130,6 +134,10 @@ impl MemoryLayer {
     }
 
     /// 写入一条记忆。`Err` = 跳过原因。
+    ///
+    /// # Errors
+    ///
+    /// 记忆层未启用、子进程已退出，或 MCP 写入失败时返回跳过原因字符串。
     pub async fn remember(
         &self,
         content: &str,

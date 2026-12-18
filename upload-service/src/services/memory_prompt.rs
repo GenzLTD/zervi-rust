@@ -55,6 +55,10 @@ fn email_re() -> Result<&'static Regex, anyhow::Error> {
 /// 手机号规则从中间切掉一段后留下残片。只清这三类——**姓名、公司、学校
 /// 不用正则硬猜**（中文姓名几乎无法无歧义匹配，猜错会把正文也改坏），
 /// 改由 prompt 里的禁令兜住，残余风险已记入 `AB注入阶段-2026-10-17.md`。
+///
+/// # Errors
+///
+/// 证件号、手机号或邮箱脱敏正则无法编译时返回错误。
 pub fn redact(text: &str) -> Result<String, anyhow::Error> {
     let s = id_card_re()?.replace_all(text, "[已脱敏:证件号]");
     let s = phone_re()?.replace_all(&s, "[已脱敏:手机号]");
@@ -99,6 +103,10 @@ pub fn hit_id(hit: &MemoryHit) -> Option<String> {
 /// 准备注入行，**同时**返回这些行的来源 id（顺序与行一一对应）。
 ///
 /// 每行都做：脱敏 → 折成单行（参考段自己的换行会打乱结构）→ 按字符截断。
+///
+/// # Errors
+///
+/// 脱敏正则无法编译时返回错误。
 pub fn prepare(
     hits: &[MemoryHit],
     max_hits: usize,

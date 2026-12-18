@@ -10,6 +10,10 @@ use crate::{utils::error::AppError, AppState};
 
 /// JWT认证中间件
 /// 注意：所有路径都需要JWT认证，不再有公开路径白名单
+///
+/// # Errors
+///
+/// 缺少 Authorization 头、不是 Bearer 格式，或 token 校验失败时返回未授权错误。
 pub async fn auth_middleware(
     State(state): State<AppState>,
     mut req: Request<Body>,

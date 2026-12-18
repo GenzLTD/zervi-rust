@@ -15,6 +15,10 @@ use crate::{
 };
 
 /// 发送验证码
+///
+/// # Errors
+///
+/// 请求校验失败时返回校验错误；验证码写入 Redis 失败时返回对应服务错误。
 pub async fn send_code(
     State(state): State<AppState>,
     Json(payload): Json<SendCodeRequest>,
@@ -30,6 +34,10 @@ pub async fn send_code(
 }
 
 /// 验证码登录
+///
+/// # Errors
+///
+/// 请求校验失败时返回校验错误；验证码无效或登录处理失败时返回对应服务错误。
 pub async fn login_by_code(
     State(state): State<AppState>,
     Json(payload): Json<LoginByCodeRequest>,
@@ -46,6 +54,10 @@ pub async fn login_by_code(
 }
 
 /// 密码登录
+///
+/// # Errors
+///
+/// 请求校验失败时返回校验错误；凭证无效、账号不可用或登录处理失败时返回对应服务错误。
 pub async fn login_by_password(
     State(state): State<AppState>,
     Json(payload): Json<LoginByPasswordRequest>,
@@ -60,6 +72,10 @@ pub async fn login_by_password(
 }
 
 /// 注册
+///
+/// # Errors
+///
+/// 请求校验失败时返回校验错误；验证码无效、手机号已注册或注册处理失败时返回对应服务错误。
 pub async fn register(
     State(state): State<AppState>,
     Json(payload): Json<RegisterRequest>,
