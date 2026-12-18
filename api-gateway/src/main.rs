@@ -112,6 +112,7 @@ fn app() -> Router {
     let router = Router::new()
         // ── 网关自有端点 ────────────────────────────────────────────────
         .route("/health", axum::routing::get(health_check))
+        .route("/jobfair/check-in", axum::routing::get(jobfair_checkin_page))
         // 三端问答由本网关回答：`{query|message}` → `{answer, sources}`。
         // 本机 Ollama 在则用它，否则返回底座上的简短说明。不再转发到 looma / Tatha。
         .route("/v1/ask", post(ask::ask))
@@ -175,6 +176,7 @@ fn app() -> Router {
         .route("/v1/jobs/seeking/start", any(route_to_job_service))
         .route("/v1/jobs/seeking/stop", any(route_to_job_service))
         .route("/v1/jobs/seeking/status", any(route_to_job_service))
+        .route("/v1/jobfair/check-in", any(route_to_job_service))
         .route("/v1/jobs/:job_id", any(route_to_job_service))
 
         // 招聘会求职者面（企业 / 预约 / 收藏 / 反馈 / 服务记录）→ job-service。
@@ -357,6 +359,10 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+async fn jobfair_checkin_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(include_str!("../static/jobfair-checkin.html"))
 }
 
 async fn health_check() -> &'static str {

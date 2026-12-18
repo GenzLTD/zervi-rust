@@ -1,3 +1,4 @@
+mod checkin;
 mod jobfair;
 mod library_match;
 mod routes;
@@ -20,6 +21,9 @@ async fn main() -> anyhow::Result<()> {
     // 失败只记错误，招聘会接口在那期间按各自的 db_error 返回。
     if let Err(e) = jobfair::ensure_schema(&state).await {
         tracing::error!("jobfair: 建表/初始化失败，招聘会接口在本进程内可能不可用: {e}");
+    }
+    if let Err(e) = checkin::ensure_schema(&state).await {
+        tracing::error!("jobfair check-in: 建表失败，签到接口在本进程内可能不可用: {e}");
     }
     let port: u16 = std::env::var("JOB_PORT")
         .ok()
