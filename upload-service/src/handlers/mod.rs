@@ -129,14 +129,22 @@ pub async fn upload_single(
                 Ok(hits) => {
                     tracing::info!("🧠 记忆命中 {} 条（query={}）", hits.len(), recall_query);
                     if state.config.memory_prompt_injection {
-                        let (lines, ids) = memory_prompt::prepare(
+                        let mut injected_lines = 0usize;
+                        match memory_prompt::prepare(
                             &hits,
                             state.config.memory_inject_max_hits,
                             state.config.memory_inject_hit_chars,
-                        );
-                        memory_block = memory_prompt::render_block(&lines);
-                        if memory_block.is_some() {
-                            memory_injected_ids = ids;
+                        ) {
+                            Ok((lines, ids)) => {
+                                injected_lines = lines.len();
+                                memory_block = memory_prompt::render_block(&lines);
+                                if memory_block.is_some() {
+                                    memory_injected_ids = ids;
+                                }
+                            }
+                            Err(e) => {
+                                tracing::warn!("记忆脱敏失败，本请求跳过注入: {e}");
+                            }
                         }
                         tracing::info!(
                             "🧠 记忆注入: {}（可用 {} 条 / {} 字符）",
@@ -145,7 +153,7 @@ pub async fn upload_single(
                             } else {
                                 "无可用条目"
                             },
-                            lines.len(),
+                            injected_lines,
                             memory_block
                                 .as_ref()
                                 .map(|b| b.chars().count())

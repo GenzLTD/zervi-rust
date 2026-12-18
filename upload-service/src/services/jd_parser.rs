@@ -1,4 +1,3 @@
-use lazy_static::lazy_static;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -29,62 +28,74 @@ pub struct JobDescription {
     pub raw_text: Option<String>,
 }
 
-lazy_static! {
-    // 岗位名称模式
-    static ref TITLE_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"(?:招聘)?岗位[名称]?[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"职位[名称]?[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"岗位说明[：:]?\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(?i)position[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(?i)job title[：:]\s*(.+?)(?:\n|$)").unwrap(),
-    ];
+fn compile_patterns(patterns: &[&str]) -> Result<Vec<Regex>, anyhow::Error> {
+    patterns
+        .iter()
+        .map(|pattern| Regex::new(pattern).map_err(anyhow::Error::from))
+        .collect()
+}
 
-    // 工作地点模式
-    static ref LOCATION_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"工作地点[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"工作城市[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"地点[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(?i)location[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(?i)work place[：:]\s*(.+?)(?:\n|$)").unwrap(),
-    ];
+fn title_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"(?:招聘)?岗位[名称]?[：:]\s*(.+?)(?:\n|$)",
+        r"职位[名称]?[：:]\s*(.+?)(?:\n|$)",
+        r"岗位说明[：:]?\s*(.+?)(?:\n|$)",
+        r"(?i)position[：:]\s*(.+?)(?:\n|$)",
+        r"(?i)job title[：:]\s*(.+?)(?:\n|$)",
+    ])
+}
 
-    // 招聘人数模式
-    static ref HEADCOUNT_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"招聘人数[：:]\s*(.+?)(?:\n|人|$)").unwrap(),
-        Regex::new(r"需求人数[：:]\s*(.+?)(?:\n|人|$)").unwrap(),
-        Regex::new(r"人数[：:]\s*(.+?)(?:\n|人|$)").unwrap(),
-        Regex::new(r"(?i)headcount[：:]\s*(.+?)(?:\n|$)").unwrap(),
-    ];
+fn location_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"工作地点[：:]\s*(.+?)(?:\n|$)",
+        r"工作城市[：:]\s*(.+?)(?:\n|$)",
+        r"地点[：:]\s*(.+?)(?:\n|$)",
+        r"(?i)location[：:]\s*(.+?)(?:\n|$)",
+        r"(?i)work place[：:]\s*(.+?)(?:\n|$)",
+    ])
+}
 
-    // 薪资模式
-    static ref SALARY_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"薪资[范围待遇]?[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"薪酬[范围待遇]?[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"年薪[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(\d+[kK万]\s*[-~至]\s*\d+[kK万])").unwrap(),
-        Regex::new(r"(?i)salary[：:]\s*(.+?)(?:\n|$)").unwrap(),
-    ];
+fn headcount_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"招聘人数[：:]\s*(.+?)(?:\n|人|$)",
+        r"需求人数[：:]\s*(.+?)(?:\n|人|$)",
+        r"人数[：:]\s*(.+?)(?:\n|人|$)",
+        r"(?i)headcount[：:]\s*(.+?)(?:\n|$)",
+    ])
+}
 
-    // 学历要求模式
-    static ref EDUCATION_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"学历[要求]?[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(本科|硕士|博士|大专)及?以上").unwrap(),
-        Regex::new(r"(?i)(bachelor|master|phd|doctorate)").unwrap(),
-    ];
+fn salary_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"薪资[范围待遇]?[：:]\s*(.+?)(?:\n|$)",
+        r"薪酬[范围待遇]?[：:]\s*(.+?)(?:\n|$)",
+        r"年薪[：:]\s*(.+?)(?:\n|$)",
+        r"(\d+[kK万]\s*[-~至]\s*\d+[kK万])",
+        r"(?i)salary[：:]\s*(.+?)(?:\n|$)",
+    ])
+}
 
-    // 工作经验模式
-    static ref EXPERIENCE_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"工作经[验历][：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(\d+年)以?上.*?经验").unwrap(),
-        Regex::new(r"(?i)(\d+\+?\s*years?).*?experience").unwrap(),
-    ];
+fn education_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"学历[要求]?[：:]\s*(.+?)(?:\n|$)",
+        r"(本科|硕士|博士|大专)及?以上",
+        r"(?i)(bachelor|master|phd|doctorate)",
+    ])
+}
 
-    // 部门模式
-    static ref DEPARTMENT_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"招聘机构[：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"所属[部门机构][：:]\s*(.+?)(?:\n|$)").unwrap(),
-        Regex::new(r"(?i)department[：:]\s*(.+?)(?:\n|$)").unwrap(),
-    ];
+fn experience_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"工作经[验历][：:]\s*(.+?)(?:\n|$)",
+        r"(\d+年)以?上.*?经验",
+        r"(?i)(\d+\+?\s*years?).*?experience",
+    ])
+}
+
+fn department_patterns() -> Result<Vec<Regex>, anyhow::Error> {
+    compile_patterns(&[
+        r"招聘机构[：:]\s*(.+?)(?:\n|$)",
+        r"所属[部门机构][：:]\s*(.+?)(?:\n|$)",
+        r"(?i)department[：:]\s*(.+?)(?:\n|$)",
+    ])
 }
 
 /// JD解析器
@@ -128,37 +139,37 @@ impl JDParser {
 
         // 1. 提取岗位名称
         jd.title = self
-            .extract_with_patterns(text, &TITLE_PATTERNS)
+            .extract_with_patterns(text, &title_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 2. 提取工作地点
         jd.location = self
-            .extract_with_patterns(text, &LOCATION_PATTERNS)
+            .extract_with_patterns(text, &location_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 3. 提取招聘人数
         jd.headcount = self
-            .extract_with_patterns(text, &HEADCOUNT_PATTERNS)
+            .extract_with_patterns(text, &headcount_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 4. 提取薪资
         jd.salary_range = self
-            .extract_with_patterns(text, &SALARY_PATTERNS)
+            .extract_with_patterns(text, &salary_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 5. 提取学历
         jd.education = self
-            .extract_with_patterns(text, &EDUCATION_PATTERNS)
+            .extract_with_patterns(text, &education_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 6. 提取工作经验
         jd.experience = self
-            .extract_with_patterns(text, &EXPERIENCE_PATTERNS)
+            .extract_with_patterns(text, &experience_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 7. 提取部门
         jd.department = self
-            .extract_with_patterns(text, &DEPARTMENT_PATTERNS)
+            .extract_with_patterns(text, &department_patterns()?)
             .map(|s| s.trim().to_string());
 
         // 8. 提取岗位职责（分段提取）
@@ -178,7 +189,7 @@ impl JDParser {
                 "requirements",
                 "qualifications",
             ],
-        );
+        )?;
 
         // 9. 提取任职要求（分段提取）
         jd.requirements = self.extract_section_items(
@@ -192,7 +203,7 @@ impl JDParser {
                 "qualifications",
             ],
             &["工作地点", "薪资", "福利", "location", "salary", "benefits"],
-        );
+        )?;
 
         // 10. 从任职要求中提取技能
         jd.skills = self.extract_skills(&jd.requirements.join("\n"));
@@ -227,7 +238,7 @@ impl JDParser {
         text: &str,
         start_markers: &[&str],
         end_markers: &[&str],
-    ) -> Vec<String> {
+    ) -> Result<Vec<String>, anyhow::Error> {
         let text_lower = text.to_lowercase();
 
         // 找到章节开始位置
@@ -239,11 +250,9 @@ impl JDParser {
             }
         }
 
-        if start_pos.is_none() {
-            return Vec::new();
-        }
-
-        let start_pos = start_pos.unwrap();
+        let Some(start_pos) = start_pos else {
+            return Ok(Vec::new());
+        };
 
         // 找到章节结束位置
         let mut end_pos = text.len();
@@ -261,12 +270,12 @@ impl JDParser {
         let mut items = Vec::new();
 
         // 匹配模式：数字开头、字母开头、符号开头
-        let item_patterns = vec![
-            Regex::new(r"(?m)^\s*(\d+[、.．)])\s*(.+?)$").unwrap(), // 1. xxx
-            Regex::new(r"(?m)^\s*([•·・●○◎◇◆■□▪▫])\s*(.+?)$").unwrap(), // • xxx
-            Regex::new(r"(?m)^\s*([①②③④⑤⑥⑦⑧⑨⑩])\s*(.+?)$").unwrap(), // ① xxx
-            Regex::new(r"(?m)^\s*([a-zA-Z][、.)])\s*(.+?)$").unwrap(), // a. xxx
-        ];
+        let item_patterns = compile_patterns(&[
+            r"(?m)^\s*(\d+[、.．)])\s*(.+?)$",     // 1. xxx
+            r"(?m)^\s*([•·・●○◎◇◆■□▪▫])\s*(.+?)$", // • xxx
+            r"(?m)^\s*([①②③④⑤⑥⑦⑧⑨⑩])\s*(.+?)$",    // ① xxx
+            r"(?m)^\s*([a-zA-Z][、.)])\s*(.+?)$",  // a. xxx
+        ])?;
 
         for pattern in &item_patterns {
             for caps in pattern.captures_iter(section_text) {
@@ -290,7 +299,7 @@ impl JDParser {
             }
         }
 
-        items
+        Ok(items)
     }
 
     /// 提取技能关键词

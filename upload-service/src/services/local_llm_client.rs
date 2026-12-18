@@ -87,14 +87,14 @@ impl LocalLLMClient {
                 let mut found = false;
                 let mut resolved = abs_path.clone();
 
-                while search_dir.parent().is_some() {
+                while let Some(parent) = search_dir.parent() {
                     let candidate = search_dir.join("upload-service").join(model_path);
                     if candidate.exists() {
                         resolved = candidate;
                         found = true;
                         break;
                     }
-                    search_dir = search_dir.parent().unwrap().to_path_buf();
+                    search_dir = parent.to_path_buf();
                 }
 
                 if found {
@@ -383,7 +383,7 @@ impl LocalLLMClient {
         if serde_json::from_str::<serde_json::Value>(&json_text).is_err() {
             tracing::warn!("⚠️ 提取的 JSON 格式可能有问题，原始输出: {}", response);
             // 尝试修复常见的 JSON 格式问题
-            let fixed_json = Self::fix_json_format(&json_text);
+            let fixed_json = Self::fix_json_format(&json_text)?;
             if serde_json::from_str::<serde_json::Value>(&fixed_json).is_ok() {
                 return Ok(fixed_json);
             }
@@ -425,23 +425,21 @@ impl LocalLLMClient {
     }
 
     /// 修复常见的 JSON 格式问题
-    fn fix_json_format(json: &str) -> String {
+    fn fix_json_format(json: &str) -> anyhow::Result<String> {
         let mut fixed = json.to_string();
 
         // 移除尾随逗号
-        fixed = regex::Regex::new(r",\s*}")
-            .unwrap()
+        fixed = regex::Regex::new(r",\s*}")?
             .replace_all(&fixed, "}")
             .to_string();
-        fixed = regex::Regex::new(r",\s*]")
-            .unwrap()
+        fixed = regex::Regex::new(r",\s*]")?
             .replace_all(&fixed, "]")
             .to_string();
 
         // 确保字符串被正确引用
         // 这里可以添加更多修复逻辑
 
-        fixed
+        Ok(fixed)
     }
 
     /// 构建简历提取提示词

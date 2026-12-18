@@ -5,7 +5,6 @@ use axum::{
     http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
-use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -131,7 +130,22 @@ pub async fn batch_upload_resumes(
         
         let handle = tokio::spawn(async move {
             // ✅ 获取信号量许可（限制并发数）
-            let _permit = semaphore.acquire().await.expect("Semaphore closed");
+            let _permit = match semaphore.acquire().await {
+                Ok(permit) => permit,
+                Err(e) => {
+                    let file_name = match &file_result {
+                        Ok((file_name, _, _)) => file_name.clone(),
+                        Err((file_name, _)) => file_name.clone(),
+                    };
+                    return ProcessResult {
+                        success: false,
+                        file_name,
+                        resume_id: None,
+                        error: Some(format!("Semaphore closed: {e}")),
+                        process_time_ms: None,
+                    };
+                }
+            };
             match file_result {
                 Ok((file_name, file_path, file_size)) => {
                     process_single_resume(
@@ -213,7 +227,7 @@ pub async fn batch_upload_with_progress(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     mut multipart: Multipart,
-) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+) -> Sse<impl tokio_stream::Stream<Item = Result<Event, axum::Error>>> {
     let (tx, rx) = mpsc::channel(100);
     let session_id = Uuid::new_v4().to_string();
     let user_id = claims.sub.clone();
@@ -368,10 +382,21 @@ async fn process_single_resume(
     // 走 config 的单一事实源：config 已统一读 env 并打启动日志（默认 qwen2.5:7b）。
     // 这里不再二次读 env —— 否则默认值会再次分叉（历史问题：4 处各自兜底，
     // 终端只装 qwen 时会去打一个不存在的模型名）。
-    let deepseek = DeepSeekClient::new(
+    let deepseek = match DeepSeekClient::new(
         state.config.deepseek_url.clone(),
         state.config.deepseek_model.clone(),
-    );
+    ) {
+        Ok(client) => client,
+        Err(e) => {
+            return ProcessResult {
+                success: false,
+                file_name,
+                resume_id: Some(resume_id),
+                error: Some(format!("AI提取失败: {}", e)),
+                process_time_ms: Some(start_time.elapsed().as_millis() as u64),
+            };
+        }
+    };
     
     let resume_info = match deepseek.extract_resume_info(&text).await {
         Ok(info) => info,
@@ -388,12 +413,29 @@ async fn process_single_resume(
     };
     
     // 3. 保存到数据库
+    let Some(file_path_str) = file_path.to_str() else {
+        let _ = update_batch_detail_status(
+            &state,
+            &resume_id,
+            "failed",
+            Some("保存失败: 路径不是有效 UTF-8"),
+        )
+        .await;
+        return ProcessResult {
+            success: false,
+            file_name,
+            resume_id: Some(resume_id),
+            error: Some("保存失败: 路径不是有效 UTF-8".to_string()),
+            process_time_ms: Some(start_time.elapsed().as_millis() as u64),
+        };
+    };
+
     if let Err(e) = save_resume_to_db(
         &state,
         &resume_id,
         &user_id,
         &file_name,
-        file_path.to_str().unwrap(),
+        file_path_str,
         file_size,
         &resume_info,
     ).await {
@@ -453,7 +495,7 @@ fn create_progress_event(
     total: usize,
     status: &str,
     file_name: &str,
-) -> Result<Event, Infallible> {
+) -> Result<Event, axum::Error> {
     let update = ProgressUpdate {
         session_id: session_id.to_string(),
         current,
@@ -462,11 +504,11 @@ fn create_progress_event(
         file_name: file_name.to_string(),
         progress_percent: (current as f32 / total as f32) * 100.0,
     };
-    
-    Ok(Event::default().json_data(update).unwrap())
+
+    Event::default().json_data(update)
 }
 
-fn create_error_event(session_id: &str, file_name: &str, error: &str) -> Result<Event, Infallible> {
+fn create_error_event(session_id: &str, file_name: &str, error: &str) -> Result<Event, axum::Error> {
     let update = ProgressUpdate {
         session_id: session_id.to_string(),
         current: 0,
@@ -476,7 +518,7 @@ fn create_error_event(session_id: &str, file_name: &str, error: &str) -> Result<
         progress_percent: 0.0,
     };
     
-    Ok(Event::default().json_data(update).unwrap())
+    Event::default().json_data(update)
 }
 
 fn create_complete_event(
@@ -484,7 +526,7 @@ fn create_complete_event(
     total: usize,
     succeeded: usize,
     failed: usize,
-) -> Result<Event, Infallible> {
+) -> Result<Event, axum::Error> {
     #[derive(Serialize)]
     struct CompleteEvent {
         session_id: String,
@@ -502,7 +544,7 @@ fn create_complete_event(
         failed,
     };
     
-    Ok(Event::default().json_data(event).unwrap())
+    Event::default().json_data(event)
 }
 
 // ==================== 数据库操作函数 ====================
