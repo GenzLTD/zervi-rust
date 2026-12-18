@@ -402,7 +402,7 @@ mod tests {
         "#;
 
         let parser = JdParser::new();
-        let result = parser.parse(text).unwrap();
+        let result = parser.parse(text).expect("JD fixture should parse");
 
         assert_eq!(result.title.as_deref(), Some("Rust高级工程师"));
         assert_eq!(result.location.as_deref(), Some("北京"));
@@ -436,7 +436,7 @@ mod tests {
         "#;
 
         let parser = JdParser::new();
-        let result = parser.parse(text).unwrap();
+        let result = parser.parse(text).expect("JD fixture should parse");
 
         println!("解析结果: {:#?}", result);
 

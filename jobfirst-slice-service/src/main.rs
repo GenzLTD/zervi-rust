@@ -380,7 +380,9 @@ mod tests {
     /// job_match 只写 auxiliary，且只挂在当前 actor 上。空身份或空结果不落痕迹。
     #[tokio::test]
     async fn job_match_writes_auxiliary_trace_for_that_actor_only() {
-        let store = Store::new().await.expect("seed jobs");
+        let store = Store::new()
+            .await
+            .expect("in-memory store should seed jobs");
         let item = MatchItem {
             job_id: "j1".into(),
             title: "Rust 工程师".into(),

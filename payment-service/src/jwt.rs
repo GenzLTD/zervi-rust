@@ -250,19 +250,32 @@ mod tests {
     /// 验签路径在 jws.rs 已覆盖）。
     fn decode_segments(token: &str) -> (Value, Value) {
         let mut parts = token.split('.');
-        let h = parts.next().unwrap();
-        let p = parts.next().unwrap();
+        let h = parts.next().expect("JWT should contain a header segment");
+        let p = parts.next().expect("JWT should contain a payload segment");
         assert!(parts.next().is_some(), "signature segment present");
         assert_eq!(parts.next(), None, "exactly 3 segments");
-        let h: Value = serde_json::from_slice(&B64_URL.decode(h).unwrap()).unwrap();
-        let p: Value = serde_json::from_slice(&B64_URL.decode(p).unwrap()).unwrap();
+        let h: Value = serde_json::from_slice(
+            &B64_URL
+                .decode(h)
+                .expect("JWT header should be valid base64url"),
+        )
+        .expect("JWT header should be JSON");
+        let p: Value = serde_json::from_slice(
+            &B64_URL
+                .decode(p)
+                .expect("JWT payload should be valid base64url"),
+        )
+        .expect("JWT payload should be JSON");
         (h, p)
     }
 
     #[test]
     fn token_shape_matches_apple_contract() {
-        let signer = AppleJwtSigner::new(test_config()).unwrap();
-        let token = signer.token().unwrap();
+        let signer =
+            AppleJwtSigner::new(test_config()).expect("test Apple JWT signer should construct");
+        let token = signer
+            .token()
+            .expect("Apple JWT signer should issue a token");
         let (header, claims) = decode_segments(&token);
 
         // header：alg ES256 + kid
@@ -273,8 +286,12 @@ mod tests {
         assert_eq!(claims["iss"], "99b16627-4b6f-4f4d-a1f8-2b6a1d8a7e5f");
         assert_eq!(claims["bid"], "com.yedall.planetx.test");
         let (iat, exp) = (
-            claims["iat"].as_i64().unwrap(),
-            claims["exp"].as_i64().unwrap(),
+            claims["iat"]
+                .as_i64()
+                .expect("iat claim should be an integer"),
+            claims["exp"]
+                .as_i64()
+                .expect("exp claim should be an integer"),
         );
         assert_eq!(exp - iat, DEFAULT_TTL_SECS);
         assert!(exp - iat <= 60 * 60, "必须远离 Apple 60 分钟上限");
@@ -282,9 +299,14 @@ mod tests {
 
     #[test]
     fn cached_token_reused_until_margin() {
-        let signer = AppleJwtSigner::new(test_config()).unwrap();
-        let t1 = signer.token().unwrap();
-        let t2 = signer.token().unwrap();
+        let signer =
+            AppleJwtSigner::new(test_config()).expect("test Apple JWT signer should construct");
+        let t1 = signer
+            .token()
+            .expect("Apple JWT signer should issue a token");
+        let t2 = signer
+            .token()
+            .expect("Apple JWT signer should issue a token");
         assert_eq!(t1, t2, "寿命充足时必须复用缓存，不能每请求重签");
     }
 
@@ -292,10 +314,14 @@ mod tests {
     fn refresh_when_within_margin() {
         // TTL=60s、margin=300s ⇒ 首次签发后剩余寿命(≤60s)必然 < margin ⇒ 必重签。
         let signer = AppleJwtSigner::new(test_config())
-            .unwrap()
+            .expect("test Apple JWT signer should construct")
             .with_ttl(60, 300);
-        let t1 = signer.token().unwrap();
-        let t2 = signer.token().unwrap();
+        let t1 = signer
+            .token()
+            .expect("Apple JWT signer should issue a token");
+        let t2 = signer
+            .token()
+            .expect("Apple JWT signer should issue a token");
         assert_ne!(t1, t2, "剩余寿命不足 margin 时必须重签");
     }
 

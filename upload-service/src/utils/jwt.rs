@@ -103,9 +103,11 @@ mod tests {
 
         let token = jwt_service
             .generate_token(user_id.clone(), "candidate", "测试用户", "13800138000")
-            .unwrap();
+            .expect("JWT generation should succeed");
 
-        let claims = jwt_service.verify_token(&token).unwrap();
+        let claims = jwt_service
+            .verify_token(&token)
+            .expect("issued JWT should verify");
         assert_eq!(claims.sub, user_id);
         assert_eq!(claims.role, "candidate");
     }

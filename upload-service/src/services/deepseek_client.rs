@@ -625,7 +625,8 @@ mod tests {
     /// 缺失字段（不是 null）走 serde default，不与 null 冲突。
     #[test]
     fn parses_missing_fields() {
-        let info: ExtractedResumeInfo = serde_json::from_str("{}").unwrap();
+        let info: ExtractedResumeInfo =
+            serde_json::from_str("{}").expect("fixture JSON should deserialize");
         assert!(info.education.is_empty());
         assert!(info.skills.is_empty());
     }
@@ -656,7 +657,12 @@ mod tests {
         assert!(prompt.contains(text), "正文被改写");
         assert!(prompt.contains("\"skills\""), "输出格式说明被破坏");
         assert!(
-            prompt.find("历史处理记录").unwrap() < prompt.find("张三").unwrap(),
+            prompt
+                .find("历史处理记录")
+                .expect("prompt should contain the memory section marker")
+                < prompt
+                    .find("张三")
+                    .expect("prompt should contain the resume body"),
             "参考段应在正文之前"
         );
     }
@@ -675,10 +681,18 @@ mod tests {
                 seed: 42,
             },
         };
-        let v = serde_json::to_value(&req).unwrap();
+        let v = serde_json::to_value(&req).expect("value should serialize to JSON");
         let opts = v.get("options").expect("请求体必须含 options");
-        assert_eq!(opts.get("temperature").unwrap(), 0.0);
-        assert_eq!(opts.get("seed").unwrap(), 42);
+        assert_eq!(
+            opts.get("temperature")
+                .expect("request options should include temperature"),
+            0.0
+        );
+        assert_eq!(
+            opts.get("seed")
+                .expect("request options should include seed"),
+            42
+        );
     }
 
     /// env 覆盖：A/B 期要能锁死，生产也要能放开。

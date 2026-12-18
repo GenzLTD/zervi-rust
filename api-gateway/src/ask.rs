@@ -177,7 +177,8 @@ mod tests {
     /// 小程序 `jobfairApi.ask` 发的是 `{question}`；改之前这里会被当成空请求 400。
     #[test]
     fn ask_body_accepts_question_alias() {
-        let body: AskBody = serde_json::from_value(json!({"question": " 简历怎么评分 "})).unwrap();
+        let body: AskBody = serde_json::from_value(json!({"question": " 简历怎么评分 "}))
+            .expect("AskBody fixture JSON should deserialize");
         assert_eq!(resolve_query(&body), "简历怎么评分");
     }
 
@@ -186,20 +187,23 @@ mod tests {
         let all: AskBody = serde_json::from_value(json!({
             "query": "a", "question": "b", "message": "c", "q": "d"
         }))
-        .unwrap();
+        .expect("AskBody fixture JSON should deserialize");
         assert_eq!(resolve_query(&all), "a");
 
-        let rest: AskBody =
-            serde_json::from_value(json!({"question": "b", "message": "c"})).unwrap();
+        let rest: AskBody = serde_json::from_value(json!({"question": "b", "message": "c"}))
+            .expect("AskBody fixture JSON should deserialize");
         assert_eq!(resolve_query(&rest), "b");
 
-        let msg_only: AskBody = serde_json::from_value(json!({"message": "c"})).unwrap();
+        let msg_only: AskBody = serde_json::from_value(json!({"message": "c"}))
+            .expect("AskBody fixture JSON should deserialize");
         assert_eq!(resolve_query(&msg_only), "c");
 
-        let q_only: AskBody = serde_json::from_value(json!({"q": "d"})).unwrap();
+        let q_only: AskBody = serde_json::from_value(json!({"q": "d"}))
+            .expect("AskBody fixture JSON should deserialize");
         assert_eq!(resolve_query(&q_only), "d");
 
-        let empty: AskBody = serde_json::from_value(json!({"query": "   "})).unwrap();
+        let empty: AskBody = serde_json::from_value(json!({"query": "   "}))
+            .expect("AskBody fixture JSON should deserialize");
         assert_eq!(resolve_query(&empty), "");
     }
 }

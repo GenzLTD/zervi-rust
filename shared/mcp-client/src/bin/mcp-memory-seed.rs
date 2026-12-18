@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn gate_list_trims_and_drops_blanks() {
         assert_eq!(
-            parse_gate_list(" 后端 , 招聘,, Rust ").unwrap(),
+            parse_gate_list(" 后端 , 招聘,, Rust ").expect("gate list fixture should parse"),
             vec!["后端".to_string(), "招聘".to_string(), "Rust".to_string()]
         );
     }

@@ -35,9 +35,10 @@ mod tests {
     #[test]
     fn test_password_hashing_and_verification() {
         let password = "test_password_123";
-        let hashed = hash_password(password).unwrap();
+        let hashed = hash_password(password).expect("password hashing should succeed");
 
-        assert!(verify_password(password, &hashed).unwrap());
-        assert!(!verify_password("wrong_password", &hashed).unwrap());
+        assert!(verify_password(password, &hashed).expect("correct password check should succeed"));
+        assert!(!verify_password("wrong_password", &hashed)
+            .expect("wrong password check should succeed"));
     }
 }

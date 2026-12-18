@@ -725,10 +725,16 @@ mod tests {
 
     /// 起一个临时 server，返回其 base URL（端口由 OS 分配）。
     async fn spawn(router: Router) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("test listener should bind to an ephemeral port");
+        let addr = listener
+            .local_addr()
+            .expect("bound test listener should report its local address");
         tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
+            axum::serve(listener, router)
+                .await
+                .expect("test server should keep serving");
         });
         format!("http://{}", addr)
     }
@@ -778,7 +784,7 @@ mod tests {
     fn now_secs() -> i64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap()
+            .expect("system clock should be after the Unix epoch")
             .as_secs() as i64
     }
 
@@ -801,7 +807,7 @@ mod tests {
             &Value::Object(claims),
             &EncodingKey::from_secret(HS_SECRET.as_bytes()),
         )
-        .unwrap()
+        .expect("test JWT should encode")
     }
 
     /// 造 ES256 token（带 kid ⇒ 走 JWKS 轨）。
@@ -822,9 +828,9 @@ mod tests {
         encode(
             &header,
             &claims,
-            &EncodingKey::from_ec_pem(ES_PEM.as_bytes()).unwrap(),
+            &EncodingKey::from_ec_pem(ES_PEM.as_bytes()).expect("test ES256 PEM should parse"),
         )
-        .unwrap()
+        .expect("test ES256 JWT should encode")
     }
 
     // ── 用例 ──
@@ -835,7 +841,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let resp = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -847,7 +853,7 @@ mod tests {
             )
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(resp.status().as_u16(), 200);
     }
 
@@ -857,7 +863,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let client = reqwest::Client::new();
 
         let r = client
@@ -865,7 +871,7 @@ mod tests {
             .header("authorization", "Bearer bogus")
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(r.status().as_u16(), 401, "伪造 token 应 401");
 
         let r = client
@@ -876,7 +882,7 @@ mod tests {
             )
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(r.status().as_u16(), 401, "过期 token 应 401");
     }
 
@@ -894,15 +900,15 @@ mod tests {
             &claims,
             &EncodingKey::from_secret(HS_SECRET.as_bytes()),
         )
-        .unwrap();
+        .expect("test JWT should encode");
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header("authorization", format!("Bearer {}", tok))
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(r.status().as_u16(), 401);
     }
 
@@ -914,17 +920,17 @@ mod tests {
         let upstream = spawn(echo_router()).await;
         std::env::set_var("TATHA_BASE_URL", &upstream);
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/mbti", gw))
             .body(r#"{"text":"独立思考，注重逻辑和计划"}"#)
             .header("content-type", "application/json")
             .send()
             .await
-            .unwrap()
+            .expect("HTTP request to the test server should succeed")
             .json()
             .await
-            .unwrap();
+            .expect("HTTP response body should decode as JSON");
 
         assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti"));
         assert_eq!(body.get("has_auth").and_then(|v| v.as_bool()), Some(false));
@@ -948,7 +954,7 @@ mod tests {
             &claims,
             &EncodingKey::from_secret(ASK_SECRET.as_bytes()),
         )
-        .unwrap()
+        .expect("test JWT should encode")
     }
 
     /// 问答由网关自己回答，不转发到 Tatha / looma。未登录不能打到本机模型。
@@ -957,13 +963,13 @@ mod tests {
         let _g = ENV_LOCK.lock().await;
         std::env::set_var("JWT_SECRET", ASK_SECRET);
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .json(&json!({"query": "怎么准备简历"}))
             .send()
             .await
-            .unwrap()
+            .expect("HTTP request to the test server should succeed")
             .status();
         assert_eq!(status.as_u16(), 401);
     }
@@ -974,17 +980,17 @@ mod tests {
         std::env::remove_var("TATHA_BASE_URL");
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let token = looma_token();
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
             .json(&json!({"query": "怎么准备简历"}))
             .send()
             .await
-            .unwrap()
+            .expect("HTTP request to the test server should succeed")
             .json()
             .await
-            .unwrap();
+            .expect("HTTP response body should decode as JSON");
         let answer = body.get("answer").and_then(|v| v.as_str()).unwrap_or("");
         assert!(!answer.is_empty(), "answer 不能空: {body}");
         assert!(body.get("sources").and_then(|v| v.as_array()).is_some());
@@ -994,14 +1000,14 @@ mod tests {
     async fn ask_rejects_empty_query() {
         let _g = ENV_LOCK.lock().await;
         let token = looma_token();
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
             .json(&json!({"query": ""}))
             .send()
             .await
-            .unwrap()
+            .expect("HTTP request to the test server should succeed")
             .status();
         assert_eq!(status.as_u16(), 400);
     }
@@ -1011,17 +1017,17 @@ mod tests {
         let _g = ENV_LOCK.lock().await;
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let token = looma_token();
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
             .json(&json!({"message": "招聘会在哪看企业"}))
             .send()
             .await
-            .unwrap()
+            .expect("HTTP request to the test server should succeed")
             .json()
             .await
-            .unwrap();
+            .expect("HTTP response body should decode as JSON");
         assert!(body
             .get("answer")
             .and_then(|v| v.as_str())
@@ -1040,7 +1046,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1052,7 +1058,7 @@ mod tests {
             )
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(r.status().as_u16(), 200, "ES256 合法 token 应 200");
     }
 
@@ -1067,7 +1073,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1079,7 +1085,7 @@ mod tests {
             )
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(r.status().as_u16(), 401);
     }
 
@@ -1095,7 +1101,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let client = reqwest::Client::new();
 
         // 先用合法 kid 拉一次，填充缓存并推进 last_attempt_at
@@ -1110,7 +1116,7 @@ mod tests {
             )
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         let after_prime = counter.load(Ordering::SeqCst);
 
         // 连打 5 次伪造 kid
@@ -1126,7 +1132,7 @@ mod tests {
                 )
                 .send()
                 .await
-                .unwrap();
+                .expect("HTTP request to the test server should succeed");
             assert_eq!(r.status().as_u16(), 401);
         }
 
@@ -1143,7 +1149,7 @@ mod tests {
         std::env::remove_var("GATEWAY_JWKS_URL");
         std::env::remove_var("TATHA_BASE_URL");
 
-        let gw = spawn(app().expect("app")).await;
+        let gw = spawn(app().expect("gateway app should build")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1152,7 +1158,7 @@ mod tests {
             )
             .send()
             .await
-            .unwrap();
+            .expect("HTTP request to the test server should succeed");
         assert_eq!(r.status().as_u16(), 401);
     }
 }
