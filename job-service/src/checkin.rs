@@ -309,13 +309,23 @@ async fn load_library_jobs(state: &AppState) -> Result<Vec<Value>, String> {
             continue;
         };
         let mut job = meta.get("parsed").cloned().unwrap_or(meta);
-        if job.get("id").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+        if job
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .is_empty()
+        {
             job["id"] = json!(row.id.to_string());
         }
         if job.get("title").is_none() {
             job["title"] = json!(row.title);
         }
-        if job.get("company").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+        if job
+            .get("company")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .is_empty()
+        {
             if let Some(name) = job
                 .get("companyName")
                 .or_else(|| job.get("company_name"))
@@ -391,7 +401,9 @@ fn company_for_job<'a>(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .trim();
-    companies.iter().find(|(_, company_name, _)| company_name == name)
+    companies
+        .iter()
+        .find(|(_, company_name, _)| company_name == name)
 }
 
 fn attach_company_booth(job: &mut Value, companies: &[(String, String, String)]) {
@@ -404,7 +416,12 @@ fn attach_company_booth(job: &mut Value, companies: &[(String, String, String)])
                 obj.insert("boothNo".into(), json!(booth));
                 obj.insert("booth_no".into(), json!(booth));
             }
-            if obj.get("company").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+            if obj
+                .get("company")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .is_empty()
+            {
                 obj.insert("company".into(), json!(name));
             }
         }

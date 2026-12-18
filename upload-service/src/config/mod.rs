@@ -122,8 +122,7 @@ impl Config {
             paddleocr_url: env::var("PADDLEOCR_URL")
                 .unwrap_or_else(|_| "http://localhost:8080".to_string()),
             mineru_url: env::var("MINERU_URL").ok(), // 可选
-            deepseek_url: env::var("DEEPSEEK_URL")
-                .unwrap_or_else(|_| DEFAULT_LLM_URL.to_string()),
+            deepseek_url: env::var("DEEPSEEK_URL").unwrap_or_else(|_| DEFAULT_LLM_URL.to_string()),
             deepseek_model: env::var("DEEPSEEK_MODEL")
                 .unwrap_or_else(|_| DEFAULT_LLM_MODEL.to_string()),
             enable_parsing: env::var("ENABLE_PARSING")
@@ -195,8 +194,7 @@ impl Config {
                 .parse()
                 .unwrap_or(false),
             mcp_python: env::var("MCP_PYTHON").unwrap_or_else(|_| "python".to_string()),
-            mcp_module: env::var("MCP_MODULE")
-                .unwrap_or_else(|_| "cortex_mcp.server".to_string()),
+            mcp_module: env::var("MCP_MODULE").unwrap_or_else(|_| "cortex_mcp.server".to_string()),
             mcp_cwd: env::var("MCP_CWD").ok().filter(|s| !s.trim().is_empty()),
             cortex_database_url: env::var("CORTEX_DATABASE_URL")
                 .ok()

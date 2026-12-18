@@ -212,9 +212,7 @@ async fn get_matches(
     let jobs = st.store.jobs().await;
     let matches = rank_jobs(&resume.text, &jobs, q.top);
     if let Some(actor_sub) = actor.as_deref() {
-        st.store
-            .append_job_match_traces(actor_sub, &matches)
-            .await;
+        st.store.append_job_match_traces(actor_sub, &matches).await;
     }
     ok(json!({ "resume_id": q.resume_id, "matches": matches })).into_response()
 }
@@ -232,7 +230,11 @@ async fn get_capability_trace(headers: HeaderMap, State(st): State<AppState>) ->
         return err_with_status(StatusCode::FORBIDDEN, 403, "缺少八角梯角色");
     };
     if !role_at_least(&role, "observer") {
-        return err_with_status(StatusCode::FORBIDDEN, 403, "capability_trace 读取需要 observer");
+        return err_with_status(
+            StatusCode::FORBIDDEN,
+            403,
+            "capability_trace 读取需要 observer",
+        );
     }
     let traces = st.store.traces_for(&actor).await;
     ok(json!({ "actor_sub": actor, "traces": traces })).into_response()
@@ -333,7 +335,11 @@ async fn post_mock_feedback(
     if !owned_by(&app.actor_sub, &actor) {
         return err_with_status(StatusCode::NOT_FOUND, 404, "unknown application_id");
     }
-    match st.store.set_feedback(&body.application_id, status.clone()).await {
+    match st
+        .store
+        .set_feedback(&body.application_id, status.clone())
+        .await
+    {
         Ok(app) => {
             let event = match status {
                 ApplicationStatus::Invited => "jobfirst.feedback.invited",

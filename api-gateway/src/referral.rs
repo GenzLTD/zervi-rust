@@ -129,7 +129,11 @@ pub async fn profile_view(
     }
     let code = code.trim().to_uppercase();
     if code.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "bad_request", "share code required");
+        return err(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "share code required",
+        );
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,

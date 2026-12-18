@@ -144,8 +144,8 @@ impl Args {
     fn collect(&self) -> Result<Vec<String>, String> {
         let mut out = Vec::new();
         if let Some(path) = &self.file {
-            let raw = std::fs::read_to_string(path)
-                .map_err(|e| format!("读不了 --file {path}：{e}"))?;
+            let raw =
+                std::fs::read_to_string(path).map_err(|e| format!("读不了 --file {path}：{e}"))?;
             for line in raw.lines() {
                 let t = line.trim();
                 if t.is_empty() || t.starts_with('#') {
@@ -428,7 +428,11 @@ async fn main() -> ExitCode {
         {
             Ok(reply) => {
                 // 对端可能回整句「remembered <id> (<kind>)」，抽第一个 token 当 id
-                let id = reply.split_whitespace().next().unwrap_or("(空)").to_string();
+                let id = reply
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("(空)")
+                    .to_string();
                 println!(
                     "  OK  [{}/{}] id={} {}ms",
                     i + 1,
@@ -471,7 +475,10 @@ async fn main() -> ExitCode {
     // `--require-topics`）确认进 prompt 的是不是同类岗位。这一步不能省，
     // 因为注入阶段 `memory_injected` 必定为 true，内容跑偏时 Δ 无法归因。
     if let Some(query) = &args.verify_query {
-        match client.recall(query, Some(args.kind.as_str()), 5, Some("observer")).await {
+        match client
+            .recall(query, Some(args.kind.as_str()), 5, Some("observer"))
+            .await
+        {
             Ok(hits) => {
                 println!(
                     "验证 recall：hits={}（query 前 40 字：{}…）",

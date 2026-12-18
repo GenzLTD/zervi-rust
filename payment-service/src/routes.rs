@@ -59,13 +59,11 @@ use axum::{
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use common::entities::{apple_iap_transactions, iap_subscriptions, users};
-use common::looma::{
-    fail, resolve_principal_with, AppState, AuthMode, Principal, Provision,
-};
+use common::looma::{fail, resolve_principal_with, AppState, AuthMode, Principal, Provision};
 use sea_orm::entity::prelude::DateTimeWithTimeZone;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set, sea_query::OnConflict,
-    sea_query::Expr,
+    sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
+    Set,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -73,7 +71,7 @@ use serde_json::json;
 use crate::client::{AppStoreClient, Environment};
 use crate::jws::{JwsVerifier, TransactionInfo};
 use crate::jwt::AppleJwtConfig;
-use crate::state_machine::{self, SubscriptionAction, StateTransition, sub_status};
+use crate::state_machine::{self, sub_status, StateTransition, SubscriptionAction};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -108,7 +106,11 @@ async fn webhook(State(state): State<AppState>, body: String) -> Response {
         Err(e) if e.is_untrusted() => {
             // 伪签名 / 坏证书链：拒绝且不留痕（Apple 停止重试这类通知）。
             tracing::warn!("webhook: untrusted payload rejected: {e}");
-            return fail(StatusCode::UNAUTHORIZED, "untrusted", "JWS verification failed");
+            return fail(
+                StatusCode::UNAUTHORIZED,
+                "untrusted",
+                "JWS verification failed",
+            );
         }
         Err(e) => {
             // 结构性坏数据：重试也不会自愈，ACK 掉并留日志。
@@ -129,7 +131,11 @@ async fn webhook(State(state): State<AppState>, body: String) -> Response {
         Err(e) => {
             // 幂等查询失败不能确定是否重放：宁可不处理，让 Apple 重试。
             tracing::error!("webhook: idempotency check failed: {e}");
-            return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "idempotency check");
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "idempotency check",
+            );
         }
     }
 
@@ -170,7 +176,11 @@ async fn webhook(State(state): State<AppState>, body: String) -> Response {
     };
     // transaction_id 撞车 = 该交易已被 verify/restore 落过 → do_nothing 放行。
     if let Err(e) = apple_iap_transactions::Entity::insert(record)
-        .on_conflict(OnConflict::column(apple_iap_transactions::Column::TransactionId).do_nothing().to_owned())
+        .on_conflict(
+            OnConflict::column(apple_iap_transactions::Column::TransactionId)
+                .do_nothing()
+                .to_owned(),
+        )
         .exec(&state.db)
         .await
     {
@@ -258,7 +268,11 @@ async fn verify(
     let tx = match client.transaction(&body.transaction_id, &verifier).await {
         Ok(t) => t,
         Err(crate::client::ClientError::Transient { status }) => {
-            return fail(StatusCode::BAD_GATEWAY, "apple_upstream", format!("Apple {status}"))
+            return fail(
+                StatusCode::BAD_GATEWAY,
+                "apple_upstream",
+                format!("Apple {status}"),
+            )
         }
         Err(e) => {
             return fail(StatusCode::BAD_REQUEST, "apple_rejected", e.to_string());
@@ -294,10 +308,17 @@ async fn restore(
         Err(e) => return fail(StatusCode::SERVICE_UNAVAILABLE, "apple_not_configured", e),
     };
 
-    let status = match client.subscription_status(&body.original_transaction_id).await {
+    let status = match client
+        .subscription_status(&body.original_transaction_id)
+        .await
+    {
         Ok(s) => s,
         Err(crate::client::ClientError::Transient { status }) => {
-            return fail(StatusCode::BAD_GATEWAY, "apple_upstream", format!("Apple {status}"))
+            return fail(
+                StatusCode::BAD_GATEWAY,
+                "apple_upstream",
+                format!("Apple {status}"),
+            )
         }
         Err(e) => return fail(StatusCode::BAD_REQUEST, "apple_rejected", e.to_string()),
     };
@@ -309,7 +330,11 @@ async fn restore(
         .find(|t| t.status == 1)
         .or_else(|| status.last_transactions.last());
     let Some(entry) = entry else {
-        return fail(StatusCode::NOT_FOUND, "no_transactions", "no transactions for this id");
+        return fail(
+            StatusCode::NOT_FOUND,
+            "no_transactions",
+            "no transactions for this id",
+        );
     };
     let tx = match verifier.decode_transaction(&entry.signed_transaction_info) {
         Ok(t) => t,
@@ -320,7 +345,11 @@ async fn restore(
 }
 
 /// verify/restore 共用落点：以登录态 user_id 绑定订阅并激活。
-async fn activate_for_user(state: &AppState, principal: &Principal, tx: &TransactionInfo) -> Response {
+async fn activate_for_user(
+    state: &AppState,
+    principal: &Principal,
+    tx: &TransactionInfo,
+) -> Response {
     let Some(tier) = state_machine::tier_for_product(&tx.product_id) else {
         return fail(
             StatusCode::BAD_REQUEST,
@@ -337,7 +366,11 @@ async fn activate_for_user(state: &AppState, principal: &Principal, tx: &Transac
     // 绑定/刷新订阅行（upsert 以 original_transaction_id 为锚）。
     if let Err(e) = upsert_subscription(&state.db, tx, &principal.user_id, tier, is_active).await {
         tracing::error!("activate: upsert failed: {e}");
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "upsert subscription");
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "upsert subscription",
+        );
     }
 
     // 不再直写 users.tier —— 交给 entitlement 仲裁层统一裁决：
@@ -346,7 +379,11 @@ async fn activate_for_user(state: &AppState, principal: &Principal, tx: &Transac
     // （默认 false，保持原沙盒污染防线），不再硬编码在代码里。
     if let Err(e) = recompute_user_tier(&state.db, &principal.user_id).await {
         tracing::error!("activate: tier 仲裁失败: {e}");
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "recompute tier");
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "recompute tier",
+        );
     }
 
     let expires_at = tx
@@ -426,14 +463,13 @@ async fn apply_transition(
                         )
                         .col_expr(
                             iap_subscriptions::Column::InAppOwnershipType,
-                            Expr::value(in_app_ownership_type
-                                .clone()
-                                .unwrap_or_else(|| "PURCHASED".into())),
+                            Expr::value(
+                                in_app_ownership_type
+                                    .clone()
+                                    .unwrap_or_else(|| "PURCHASED".into()),
+                            ),
                         )
-                        .col_expr(
-                            iap_subscriptions::Column::UpdatedAt,
-                            Expr::value(now_ts()),
-                        )
+                        .col_expr(iap_subscriptions::Column::UpdatedAt, Expr::value(now_ts()))
                         .filter(iap_subscriptions::Column::OriginalTransactionId.eq(otid))
                         .exec(db)
                         .await?;
@@ -473,10 +509,7 @@ async fn apply_transition(
                         iap_subscriptions::Column::GracePeriodExpiresAt,
                         Expr::value(ms_to_ts(*grace_period_expires_at_ms)),
                     )
-                    .col_expr(
-                        iap_subscriptions::Column::UpdatedAt,
-                        Expr::value(now_ts()),
-                    )
+                    .col_expr(iap_subscriptions::Column::UpdatedAt, Expr::value(now_ts()))
                     .filter(iap_subscriptions::Column::OriginalTransactionId.eq(otid))
                     .exec(db)
                     .await?;
@@ -493,10 +526,7 @@ async fn apply_transition(
                         iap_subscriptions::Column::Status,
                         Expr::value(sub_status::EXPIRED),
                     )
-                    .col_expr(
-                        iap_subscriptions::Column::UpdatedAt,
-                        Expr::value(now_ts()),
-                    )
+                    .col_expr(iap_subscriptions::Column::UpdatedAt, Expr::value(now_ts()))
                     .filter(iap_subscriptions::Column::OriginalTransactionId.eq(otid))
                     .exec(db)
                     .await?;
@@ -525,10 +555,7 @@ async fn apply_transition(
                         iap_subscriptions::Column::RevocationDate,
                         Expr::value(revocation_date_ms.map(ms_to_ts)),
                     )
-                    .col_expr(
-                        iap_subscriptions::Column::UpdatedAt,
-                        Expr::value(now_ts()),
-                    )
+                    .col_expr(iap_subscriptions::Column::UpdatedAt, Expr::value(now_ts()))
                     .filter(iap_subscriptions::Column::OriginalTransactionId.eq(otid))
                     .exec(db)
                     .await?;
@@ -713,10 +740,8 @@ mod tests {
 
     #[test]
     fn restore_body_shape() {
-        let b: RestoreBody = serde_json::from_str(
-            r#"{"original_transaction_id":"2000000123456789"}"#,
-        )
-        .unwrap();
+        let b: RestoreBody =
+            serde_json::from_str(r#"{"original_transaction_id":"2000000123456789"}"#).unwrap();
         assert_eq!(b.original_transaction_id, "2000000123456789");
     }
 
@@ -725,7 +750,10 @@ mod tests {
         // 无 APPLE_ENV 时 build_client 用 Sandbox —— 但配置缺失时先报错，
         // 所以这里只验证 Environment 解析语义（Sandbox 大小写敏感）。
         assert_eq!(Environment::parse("Sandbox"), Some(Environment::Sandbox));
-        assert_eq!(Environment::parse("Production"), Some(Environment::Production));
+        assert_eq!(
+            Environment::parse("Production"),
+            Some(Environment::Production)
+        );
         assert_eq!(Environment::parse("sandbox"), None);
     }
 }

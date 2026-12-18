@@ -17,8 +17,8 @@ use axum::{
 use common::entities::documents;
 use common::looma::{fail, require_consent, resolve_principal, AppState, AuthMode, Principal};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    Statement,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, QueryOrder,
+    QuerySelect, Statement,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -27,12 +27,40 @@ use std::collections::{HashMap, HashSet};
 const SCHEMA_SQL: &str = include_str!("../../shared/jobfair_v1.sql");
 
 const DEMO_COMPANIES: &[(&str, &str, &str, &str, &str, &str)] = &[
-    ("c-bytedance", "字节跳动", "A012", "互联网", "深圳", "online_offline"),
-    ("c-tencent", "腾讯", "A015", "互联网", "深圳", "online_offline"),
+    (
+        "c-bytedance",
+        "字节跳动",
+        "A012",
+        "互联网",
+        "深圳",
+        "online_offline",
+    ),
+    (
+        "c-tencent",
+        "腾讯",
+        "A015",
+        "互联网",
+        "深圳",
+        "online_offline",
+    ),
     ("c-huawei", "华为", "B001", "通信", "深圳", "online_offline"),
     ("c-alibaba", "阿里", "B008", "电商", "杭州", "online_only"),
-    ("c-meituan", "美团", "C021", "本地生活", "北京", "online_offline"),
-    ("c-byd", "比亚迪", "C030", "新能源", "深圳", "online_offline"),
+    (
+        "c-meituan",
+        "美团",
+        "C021",
+        "本地生活",
+        "北京",
+        "online_offline",
+    ),
+    (
+        "c-byd",
+        "比亚迪",
+        "C030",
+        "新能源",
+        "深圳",
+        "online_offline",
+    ),
     ("c-dji", "大疆", "D005", "智能硬件", "深圳", "online_only"),
 ];
 
@@ -125,13 +153,7 @@ pub(crate) async fn require_seeking_session(
 ) -> Result<(), Response> {
     let (status, fresh) = match seeking_state(state, user_id).await {
         Ok(v) => v,
-        Err(e) => {
-            return Err(fail(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e,
-            ))
-        }
+        Err(e) => return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)),
     };
     match seeking_decision(status.as_deref(), fresh, seeking_enforcement_enabled()) {
         SeekingDecision::Allow => {
@@ -307,21 +329,25 @@ pub(crate) fn rank_jobs_by_signals(jobs: &[Value], signal: &str, limit: usize) -
         .iter()
         .filter_map(|job| {
             let title = field_text(job, &["title", "job_title"]).to_lowercase();
-            let company = field_text(job, &["company", "company_name", "companyName"]).to_lowercase();
+            let company =
+                field_text(job, &["company", "company_name", "companyName"]).to_lowercase();
             let desc = field_text(job, &["description", "requirements"]).to_lowercase();
-            let score = tokens.iter().map(|token| {
-                let mut n = 0;
-                if title.contains(token) {
-                    n += 3;
-                }
-                if company.contains(token) {
-                    n += 2;
-                }
-                if desc.contains(token) {
-                    n += 1;
-                }
-                n
-            }).sum::<i64>();
+            let score = tokens
+                .iter()
+                .map(|token| {
+                    let mut n = 0;
+                    if title.contains(token) {
+                        n += 3;
+                    }
+                    if company.contains(token) {
+                        n += 2;
+                    }
+                    if desc.contains(token) {
+                        n += 1;
+                    }
+                    n
+                })
+                .sum::<i64>();
             if score <= 0 {
                 return None;
             }
@@ -424,7 +450,10 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
         }
         state
             .db
-            .execute(Statement::from_string(DatabaseBackend::Postgres, sql.to_string()))
+            .execute(Statement::from_string(
+                DatabaseBackend::Postgres,
+                sql.to_string(),
+            ))
             .await?;
     }
     if seed_demo_enabled() {
@@ -436,12 +465,8 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
 }
 
 async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
-    let companies: i64 = scalar_i64(
-        state,
-        "SELECT COUNT(*)::bigint AS n FROM companies",
-        vec![],
-    )
-    .await?;
+    let companies: i64 =
+        scalar_i64(state, "SELECT COUNT(*)::bigint AS n FROM companies", vec![]).await?;
     let sessions: i64 = scalar_i64(
         state,
         "SELECT COUNT(*)::bigint AS n FROM appointment_sessions",
@@ -598,15 +623,15 @@ pub(crate) async fn list_companies(
     }
     let counts = json!({"online_offline": online_offline, "online_only": online_only});
     let attendance_filter = q.attendance.trim();
-    let filtered: Vec<_> = if attendance_filter == "online_offline" || attendance_filter == "online_only"
-    {
-        matched
-            .into_iter()
-            .filter(|(_, att)| att == attendance_filter)
-            .collect()
-    } else {
-        matched
-    };
+    let filtered: Vec<_> =
+        if attendance_filter == "online_offline" || attendance_filter == "online_only" {
+            matched
+                .into_iter()
+                .filter(|(_, att)| att == attendance_filter)
+                .collect()
+        } else {
+            matched
+        };
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.or(q.size).unwrap_or(50).clamp(1, 100);
     let start = ((page - 1) * page_size) as usize;
@@ -1110,7 +1135,11 @@ pub(crate) async fn toggle_favorite(
     let fav_type = body.fav_type.trim();
     let target_id = body.target_id.trim();
     if fav_type != "job" && fav_type != "company" {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "fav_type 必须为 job 或 company");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "fav_type 必须为 job 或 company",
+        );
     }
     if target_id.is_empty() {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "target_id 不能为空");
@@ -1358,11 +1387,7 @@ pub(crate) async fn book_appointment(
     };
     let session_id = body.session_id.trim();
     // 必填只有手机号、姓名、场次；证件类型/号码在三端表单里都是选填（选了才校验）。
-    for (value, label) in [
-        (phone, "手机号"),
-        (name, "姓名"),
-        (session_id, "预约时间"),
-    ] {
+    for (value, label) in [(phone, "手机号"), (name, "姓名"), (session_id, "预约时间")] {
         if value.is_empty() {
             return fail(
                 StatusCode::BAD_REQUEST,
@@ -1372,7 +1397,11 @@ pub(crate) async fn book_appointment(
         }
     }
     if !id_number.is_empty() && !(4..=32).contains(&id_number.chars().count()) {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "请输入正确的证件号码");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "请输入正确的证件号码",
+        );
     }
     if !phone.chars().all(|c| c.is_ascii_digit()) || !(5..=20).contains(&phone.len()) {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "请输入正确的手机号");
@@ -1616,7 +1645,11 @@ pub(crate) async fn put_online_resume(
     };
     let raw = doc.to_string();
     if raw.len() > 200_000 {
-        return fail(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", "简历内容过长");
+        return fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "简历内容过长",
+        );
     }
     let id = uuid::Uuid::new_v4().to_string();
     if let Err(e) = state
@@ -1683,7 +1716,11 @@ pub(crate) async fn score_resume(
         .and_then(|r| serde_json::from_str::<Value>(&text(r, "doc")).ok())
         .unwrap_or(json!({}));
     let Some(scored) = score_doc(&doc) else {
-        return fail(StatusCode::UNPROCESSABLE_ENTITY, "empty_resume", "简历内容为空");
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "empty_resume",
+            "简历内容为空",
+        );
     };
     let source = if body.source.trim().is_empty() {
         "online"
@@ -1962,7 +1999,10 @@ fn score_doc(doc: &Value) -> Option<Value> {
     let education = doc.get("educations").and_then(|v| v.as_array());
     let filled_basics = basics
         .as_object()
-        .map(|o| o.values().any(|v| v.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false)))
+        .map(|o| {
+            o.values()
+                .any(|v| v.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false))
+        })
         .unwrap_or(false);
     let work_n = work.map(|a| a.len()).unwrap_or(0);
     let project_n = projects.map(|a| a.len()).unwrap_or(0);
@@ -2018,7 +2058,11 @@ fn suggestions(basics: bool, summary: &str, work_n: usize) -> Vec<&'static str> 
 
 /// 收藏条目补齐：`(title, subtitle, company, industry)`。
 /// 企业收藏取目录里的名称/展位/行业；岗位收藏取岗位标题 + 所属企业名 + 薪资。
-async fn enrich_title(state: &AppState, kind: &str, target: &str) -> (String, String, String, String) {
+async fn enrich_title(
+    state: &AppState,
+    kind: &str,
+    target: &str,
+) -> (String, String, String, String) {
     if kind == "company" {
         if let Ok(Some(row)) = query_one(
             state,
@@ -2108,9 +2152,9 @@ async fn scalar_i64(
     sql: &str,
     values: Vec<sea_orm::Value>,
 ) -> Result<i64, sea_orm::DbErr> {
-    let row = query_one(state, sql, values).await?.ok_or_else(|| {
-        sea_orm::DbErr::Custom("count returned no row".into())
-    })?;
+    let row = query_one(state, sql, values)
+        .await?
+        .ok_or_else(|| sea_orm::DbErr::Custom("count returned no row".into()))?;
     Ok(row.try_get::<i64>("", "n").unwrap_or(0))
 }
 
@@ -2157,10 +2201,10 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        appointment_record_json, demo_seed_allowed, is_jobfair_job, normalize_doc,
-        normalize_role, paging_plan, past_deadline, rank_jobs_by_signals, recommend_limit,
-        score_doc, seeking_decision, session_label_of, upcoming_demo_sessions, CatalogCompany,
-        JobsWireQuery, SeekingDecision,
+        appointment_record_json, demo_seed_allowed, is_jobfair_job, normalize_doc, normalize_role,
+        paging_plan, past_deadline, rank_jobs_by_signals, recommend_limit, score_doc,
+        seeking_decision, session_label_of, upcoming_demo_sessions, CatalogCompany, JobsWireQuery,
+        SeekingDecision,
     };
     use serde_json::json;
 
@@ -2316,7 +2360,10 @@ mod tests {
         let sessions = upcoming_demo_sessions();
         assert_eq!(sessions.len(), 4);
         for (_, _, date, _, _, deadline) in &sessions {
-            assert!(!past_deadline(deadline), "{date} deadline {deadline} already closed");
+            assert!(
+                !past_deadline(deadline),
+                "{date} deadline {deadline} already closed"
+            );
         }
     }
 
@@ -2393,5 +2440,4 @@ mod tests {
         };
         assert_eq!(paging_plan(&capped, 3421), (0, 100, 100));
     }
-
 }

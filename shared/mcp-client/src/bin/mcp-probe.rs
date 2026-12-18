@@ -77,7 +77,9 @@ async fn main() -> ExitCode {
             "--lifecycle" => match args.next() {
                 Some(v) => match Lifecycle::parse(&v) {
                     Some(l) => lifecycle = l,
-                    None => return fail(&format!("未知 lifecycle: {v}（可选 legacy/auto/discover）")),
+                    None => {
+                        return fail(&format!("未知 lifecycle: {v}（可选 legacy/auto/discover）"))
+                    }
                 },
                 None => return fail("--lifecycle 需要一个值"),
             },
@@ -132,7 +134,11 @@ async fn main() -> ExitCode {
                     println!("protocolVersion  : {}", report.protocol_version);
                     println!("serverInfo.name  : {}", report.server_name);
                     println!("serverInfo.ver   : {}", report.server_version);
-                    println!("tools ({})       : {}", report.tools.len(), report.tools.join(", "));
+                    println!(
+                        "tools ({})       : {}",
+                        report.tools.len(),
+                        report.tools.join(", ")
+                    );
                     println!();
                     println!("--- JSON ---");
                     println!(

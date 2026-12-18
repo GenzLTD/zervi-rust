@@ -133,7 +133,11 @@ struct OllamaResponse {
 
 fn key_usable(key: &str) -> bool {
     let k = key.trim();
-    !k.is_empty() && !matches!(k.to_lowercase().as_str(), "skip" | "your-deepseek-api-key" | "your-openai-api-key")
+    !k.is_empty()
+        && !matches!(
+            k.to_lowercase().as_str(),
+            "skip" | "your-deepseek-api-key" | "your-openai-api-key"
+        )
 }
 
 /// 单个 provider 的推理超时（秒）。
@@ -168,7 +172,11 @@ fn clamp_prompt(prompt: &str) -> String {
         return prompt.to_string();
     }
     let truncated: String = prompt.chars().take(max).collect();
-    tracing::warn!("LLM 输入 {} 字符，已截断到 {} 字符（LLM_MAX_INPUT_CHARS）", n, max);
+    tracing::warn!(
+        "LLM 输入 {} 字符，已截断到 {} 字符（LLM_MAX_INPUT_CHARS）",
+        n,
+        max
+    );
     format!("{truncated}\n…（原文过长，已截取前 {max} 字符）")
 }
 
@@ -353,10 +361,7 @@ mod tests {
             false,
         );
         assert_eq!(order, vec!["ollama".to_string()]);
-        let cloud = filter_unredacted_providers(
-            vec!["deepseek".into(), "ollama".into()],
-            true,
-        );
+        let cloud = filter_unredacted_providers(vec!["deepseek".into(), "ollama".into()], true);
         assert_eq!(cloud, vec!["deepseek".to_string(), "ollama".to_string()]);
     }
 
@@ -386,8 +391,8 @@ mod tests {
     fn qcc_plaintext_blocked_only_overseas() {
         assert!(qcc_disabled_reason("https://agent.qcc.com/mcp", true).is_none());
         assert!(qcc_disabled_reason("http://1.14.202.161:8998/mcp", false).is_none());
-        let reason = qcc_disabled_reason("http://1.14.202.161:8998/mcp/", true)
-            .expect("plaintext overseas");
+        let reason =
+            qcc_disabled_reason("http://1.14.202.161:8998/mcp/", true).expect("plaintext overseas");
         assert!(reason.contains("plaintext HTTP"));
         assert!(reason.contains("http://1.14.202.161:8998/mcp"));
     }

@@ -22,7 +22,9 @@ fn label(scope: &str) -> &str {
 
 fn parent(scope: &str) -> Option<&'static str> {
     match scope {
-        "resume_upload" | "resume_parse" | "job_match" | "report_generate" => Some("jobseeker_core"),
+        "resume_upload" | "resume_parse" | "job_match" | "report_generate" => {
+            Some("jobseeker_core")
+        }
         _ => None,
     }
 }
@@ -89,7 +91,13 @@ async fn has_granted(state: &AppState, user_id: &str, scope: &str) -> Result<boo
         .filter(consents::Column::Status.eq("granted"))
         .one(&state.db)
         .await
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+        .map_err(|e| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e.to_string(),
+            )
+        })?;
     Ok(row.is_some())
 }
 
@@ -123,7 +131,13 @@ async fn explicit_application(state: &AppState, user_id: &str) -> Result<bool, R
         .filter(consents::Column::Status.eq("granted"))
         .all(&state.db)
         .await
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+        .map_err(|e| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e.to_string(),
+            )
+        })?;
     Ok(rows
         .iter()
         .any(|row| application_purpose_counts(row.purpose.as_deref().unwrap_or(""))))

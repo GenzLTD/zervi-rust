@@ -111,7 +111,10 @@ fn app() -> Router {
     let router = Router::new()
         // ── 网关自有端点 ────────────────────────────────────────────────
         .route("/health", axum::routing::get(health_check))
-        .route("/jobfair/check-in", axum::routing::get(jobfair_checkin_page))
+        .route(
+            "/jobfair/check-in",
+            axum::routing::get(jobfair_checkin_page),
+        )
         // 三端问答由本网关回答：`{query|message}` → `{answer, sources}`。
         // 本机 Ollama 在则用它，否则返回底座上的简短说明。不再转发到 looma / Tatha。
         .route("/v1/ask", post(ask::ask))
@@ -119,21 +122,25 @@ fn app() -> Router {
         .route("/v1/mbti", post(tatha::mbti))
         // 量子认证兼容端点：Tatha 的 QUANTUM_AUTH_URL 指向此处
         .route("/v1/auth/verify", get(tatha::verify))
-
         // 本地开发账号体系（register|login|me）改在链尾按 ZERVI_DEV_AUTH 条件注册；
         // 关闭时不注册 ⇒ /v1/auth/* 落 fallback → :5200（looma 真账号面）。见链尾注释。
         // 本地画像：开关打开时读 game_profiles；关闭时仍转 :5200。
         .route("/v1/game/profile", get(game_profile::profile))
         .route("/v1/game/profile-sync", post(game_profile::sync))
         // 任务完成：开关打开时落 mission_completions；关闭时仍转 :5200。
-        .route("/v1/game/mission-complete", post(game_profile::mission_complete))
+        .route(
+            "/v1/game/mission-complete",
+            post(game_profile::mission_complete),
+        )
         // HR 画像分享：开关打开时写 share_codes；关闭时仍转 :5200。
         .route("/v1/referral/create", post(referral::create))
-        .route("/v1/referral/profile-view/:code", get(referral::profile_view))
+        .route(
+            "/v1/referral/profile-view/:code",
+            get(referral::profile_view),
+        )
         // 结果页签发分享链接前要先记下 profile_share 同意。
         .route("/v1/compliance/consent/status", get(consent::status))
         .route("/v1/compliance/consent/grant", post(consent::grant))
-
         // ── resume-service · /v1/resume/* (15) ──────────────────────────
         // 静态段优先于 :resume_id（契约 path_design.literal_before_param）：
         // templates / blacklist 必须显式注册，不能落进 :resume_id 通配。
@@ -149,12 +156,17 @@ fn app() -> Router {
         .route("/v1/resume/score", any(route_to_job_service))
         // 屏蔽企业三条：GET/POST 同段 + DELETE 子段（:item_id 与 :resume_id 不同层级，不冲突）
         .route("/v1/resume/blacklist", any(route_to_resume_service))
-        .route("/v1/resume/blacklist/:item_id", any(route_to_resume_service))
+        .route(
+            "/v1/resume/blacklist/:item_id",
+            any(route_to_resume_service),
+        )
         .route("/v1/resume/:resume_id", any(route_to_resume_service))
         // 两段路径不会被单段 :resume_id 匹配（段数不同），必须显式注册，
         // 否则 /v1/resume/5/permission 直接落 fallback。
-        .route("/v1/resume/:resume_id/permission", any(route_to_resume_service))
-
+        .route(
+            "/v1/resume/:resume_id/permission",
+            any(route_to_resume_service),
+        )
         // ── job-service · /v1/jobs/* (9) ────────────────────────────────
         // #12 根路径：looma 侧 strict_slashes=False（/v1/jobs 与 /v1/jobs/ 都收）；
         // 尾斜杠版本轮落 fallback → :5200，行为仍与 looma 一致。
@@ -165,10 +177,7 @@ fn app() -> Router {
         .route("/v1/jobs/match", any(route_to_job_service))
         .route("/v1/jobs/jd-match", any(route_to_job_service))
         .route("/v1/jobs/jd-match/:match_id", any(route_to_job_service))
-        .route(
-            "/v1/jobs/jd-deep-match",
-            any(route_to_job_service),
-        )
+        .route("/v1/jobs/jd-deep-match", any(route_to_job_service))
         .route("/v1/jobs/search", any(route_to_job_service))
         .route("/v1/jobs/seed-demo", any(route_to_job_service))
         .route("/v1/jobs/recommend", any(route_to_job_service))
@@ -177,7 +186,6 @@ fn app() -> Router {
         .route("/v1/jobs/seeking/status", any(route_to_job_service))
         .route("/v1/jobfair/check-in", any(route_to_job_service))
         .route("/v1/jobs/:job_id", any(route_to_job_service))
-
         // 招聘会求职者面（企业 / 预约 / 收藏 / 反馈 / 服务记录）→ job-service。
         .route("/v1/companies", any(route_to_job_service))
         .route("/v1/companies/:company_id/jobs", any(route_to_job_service))
@@ -187,12 +195,10 @@ fn app() -> Router {
         .route("/v1/favorites", any(route_to_job_service))
         .route("/v1/feedback", any(route_to_job_service))
         .route("/v1/service-records", any(route_to_job_service))
-
         // ── job-service · /v1/job-posts (5) ──  双轨 B 轨入口
         .route("/v1/job-posts", any(route_to_job_service))
         .route("/v1/job-posts/:post_id", any(route_to_job_service))
         .route("/v1/job-posts/:post_id/matches", any(route_to_job_service))
-
         // ── application-service · /v1/application/* (5) ─────────────────
         .route("/v1/application", any(route_to_application_service))
         .route(
@@ -209,7 +215,6 @@ fn app() -> Router {
             "/v1/jobs/:job_id/applications",
             any(route_to_application_service),
         )
-
         // ── company-service · /v1/enterprise/* (8) ──────────────────────
         // 对外路径用 looma 的 enterprise 命名；crate 名保持 company-service（已拍板不改）
         // 端口挪到 :3010（2026-11-12）：:3006 被 FlexJob 树的 company-service 占用，
@@ -217,7 +222,10 @@ fn app() -> Router {
         .route("/v1/enterprise/create", any(route_to_enterprise_service))
         .route("/v1/enterprise/join", any(route_to_enterprise_service))
         .route("/v1/enterprise/profile", any(route_to_enterprise_service))
-        .route("/v1/enterprise/candidates", any(route_to_enterprise_service))
+        .route(
+            "/v1/enterprise/candidates",
+            any(route_to_enterprise_service),
+        )
         .route(
             "/v1/enterprise/candidate/:candidate_id",
             any(route_to_enterprise_service),
@@ -234,7 +242,6 @@ fn app() -> Router {
             "/v1/enterprise/contact-sales",
             any(route_to_enterprise_service),
         )
-
         // ── payment-service · /v1/payment/apple/* (3) ───────────────────
         // Apple IAP（2026-10-21 由 feat/apple-iap 合入主线）→ payment-service :3009。
         //
@@ -252,7 +259,6 @@ fn app() -> Router {
         .route("/v1/payment/apple/webhook", any(route_to_payment_service))
         .route("/v1/payment/apple/verify", any(route_to_payment_service))
         .route("/v1/payment/apple/restore", any(route_to_payment_service))
-
         // ── 过渡期 /api/v1/* 通路（main 侧既有，非 looma 35 端点口径）──────
         // 合并说明：上面的 /v1/* 是新口径（10-16 拍板），但 auth / user /
         // upload / slice 这几个 Blueprint 尚未迁到 /v1/*，GFCC 终端仍在打
@@ -274,7 +280,6 @@ fn app() -> Router {
         // 缺这条会让工人页 / 企业侧的 /api/v1/flexjob/* 落 fallback 打到 looma :5200 变 404。
         .route("/api/v1/flexjob/*path", any(route_to_flexjob_service))
         .route("/api/*path", any(route_to_legacy_backend))
-
         // ── 其余 looma Blueprint（poetry / game / trust / compliance /
         //    reports / ...）→ 仍在 :5200 ────────────────────────────────
         //    payment 已不再此列 —— 见上方 /v1/payment/apple/* 直通路由。
@@ -453,7 +458,10 @@ async fn route_to_flexjob_service(State(state): State<AppState>, req: Request) -
 }
 
 /// 兜底：转发到 looma 单体后端（:5200），**保留完整原始 path+query**。
-pub(crate) async fn route_to_legacy_backend(State(state): State<AppState>, req: Request) -> Response {
+pub(crate) async fn route_to_legacy_backend(
+    State(state): State<AppState>,
+    req: Request,
+) -> Response {
     let path_and_query = req
         .uri()
         .path_and_query()
@@ -531,10 +539,7 @@ async fn route_to_service_short(
         .strip_prefix(prefix)
         .map(|s| s.to_string())
         .unwrap_or_else(|| {
-            warn!(
-                "⚠️  {} 未匹配前缀 {}，按原样转发",
-                path_and_query, prefix
-            );
+            warn!("⚠️  {} 未匹配前缀 {}，按原样转发", path_and_query, prefix);
             path_and_query.clone()
         });
 
@@ -745,18 +750,18 @@ mod tests {
     fn echo_router() -> Router {
         Router::new()
             .route(
-            "/v1/ask",
-            any(|req: Request| async move {
-                let mut map = serde_json::Map::new();
-                for (k, v) in req.headers().iter() {
-                    map.insert(
-                        k.as_str().to_string(),
-                        json!(v.to_str().unwrap_or("<binary>").to_string()),
-                    );
-                }
-                Json(Value::Object(map))
-            }),
-        )
+                "/v1/ask",
+                any(|req: Request| async move {
+                    let mut map = serde_json::Map::new();
+                    for (k, v) in req.headers().iter() {
+                        map.insert(
+                            k.as_str().to_string(),
+                            json!(v.to_str().unwrap_or("<binary>").to_string()),
+                        );
+                    }
+                    Json(Value::Object(map))
+                }),
+            )
             .route(
                 "/v1/mbti",
                 any(|req: Request| async move {
@@ -769,7 +774,10 @@ mod tests {
     }
 
     fn now_secs() -> i64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
     }
 
     /// 造 HS256 token（header 无 kid ⇒ 不会触发 JWKS 轨）。
@@ -830,7 +838,10 @@ mod tests {
             .get(format!("{}/v1/auth/verify", gw))
             .header(
                 "authorization",
-                format!("Bearer {}", hs_token("s1", Some("a@b.com"), Some("pro"), 3600)),
+                format!(
+                    "Bearer {}",
+                    hs_token("s1", Some("a@b.com"), Some("pro"), 3600)
+                ),
             )
             .send()
             .await
@@ -1032,7 +1043,10 @@ mod tests {
             .get(format!("{}/v1/auth/verify", gw))
             .header(
                 "authorization",
-                format!("Bearer {}", es_token("es-sub-1", "authenticated", Some(ES_KID))),
+                format!(
+                    "Bearer {}",
+                    es_token("es-sub-1", "authenticated", Some(ES_KID))
+                ),
             )
             .send()
             .await
@@ -1056,7 +1070,10 @@ mod tests {
             .get(format!("{}/v1/auth/verify", gw))
             .header(
                 "authorization",
-                format!("Bearer {}", es_token("es-sub-1", "someone-else", Some(ES_KID))),
+                format!(
+                    "Bearer {}",
+                    es_token("es-sub-1", "someone-else", Some(ES_KID))
+                ),
             )
             .send()
             .await
@@ -1084,7 +1101,10 @@ mod tests {
             .get(format!("{}/v1/auth/verify", gw))
             .header(
                 "authorization",
-                format!("Bearer {}", es_token("es-sub-1", "authenticated", Some(ES_KID))),
+                format!(
+                    "Bearer {}",
+                    es_token("es-sub-1", "authenticated", Some(ES_KID))
+                ),
             )
             .send()
             .await

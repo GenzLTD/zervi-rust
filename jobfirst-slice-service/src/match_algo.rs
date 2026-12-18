@@ -54,7 +54,11 @@ pub fn rank_jobs(resume_text: &str, jobs: &[SeedJob], top_n: usize) -> Vec<Match
         })
         .collect();
 
-    scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    scored.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     scored.truncate(top_n);
     scored
 }
