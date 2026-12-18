@@ -1,3 +1,5 @@
+//! 职位服务：职位检索、匹配与招聘会接口。
+
 mod checkin;
 mod jobfair;
 mod library_match;

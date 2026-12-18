@@ -3,27 +3,38 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `micro_feedback` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "micro_feedback")]
 pub struct Model {
+    /// `micro_feedback.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `micro_feedback.context` 列。
     #[sea_orm(column_type = "Text")]
     pub context: String,
+    /// `micro_feedback.score` 列。
     pub score: i32,
+    /// `micro_feedback.optional_text` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub optional_text: Option<String>,
+    /// `micro_feedback.user_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_id: Option<String>,
+    /// `micro_feedback.session_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub session_id: Option<String>,
+    /// `micro_feedback.platform` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub platform: Option<String>,
+    /// `micro_feedback.share_code` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub share_code: Option<String>,
+    /// `micro_feedback.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
 }
 
+/// `micro_feedback` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

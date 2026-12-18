@@ -3,31 +3,45 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `consents` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "consents")]
 pub struct Model {
+    /// `consents.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `consents.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `consents.scope` 列。
     #[sea_orm(column_type = "Text")]
     pub scope: String,
+    /// `consents.purpose` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub purpose: Option<String>,
+    /// `consents.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `consents.ip` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub ip: Option<String>,
+    /// `consents.user_agent` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_agent: Option<String>,
+    /// `consents.granted_at` 列。
     pub granted_at: Option<DateTimeWithTimeZone>,
+    /// `consents.revoked_at` 列。
     pub revoked_at: Option<DateTimeWithTimeZone>,
+    /// `consents.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `consents.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `consents` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

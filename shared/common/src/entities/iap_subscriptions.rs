@@ -3,38 +3,57 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `iap_subscriptions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "iap_subscriptions")]
 pub struct Model {
+    /// `iap_subscriptions.id` 列。
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
+    /// `iap_subscriptions.original_transaction_id` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub original_transaction_id: String,
+    /// `iap_subscriptions.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `iap_subscriptions.app_account_token` 列。
     pub app_account_token: Option<Uuid>,
+    /// `iap_subscriptions.provider` 列。
     #[sea_orm(column_type = "Text")]
     pub provider: String,
+    /// `iap_subscriptions.environment` 列。
     #[sea_orm(column_type = "Text")]
     pub environment: String,
+    /// `iap_subscriptions.product_id` 列。
     #[sea_orm(column_type = "Text")]
     pub product_id: String,
+    /// `iap_subscriptions.tier` 列。
     #[sea_orm(column_type = "Text")]
     pub tier: String,
+    /// `iap_subscriptions.status` 列。
     #[sea_orm(column_type = "Text")]
     pub status: String,
+    /// `iap_subscriptions.expires_at` 列。
     pub expires_at: DateTimeWithTimeZone,
+    /// `iap_subscriptions.grace_period_expires_at` 列。
     pub grace_period_expires_at: Option<DateTimeWithTimeZone>,
+    /// `iap_subscriptions.auto_renew_status` 列。
     pub auto_renew_status: bool,
+    /// `iap_subscriptions.in_app_ownership_type` 列。
     #[sea_orm(column_type = "Text")]
     pub in_app_ownership_type: String,
+    /// `iap_subscriptions.revocation_date` 列。
     pub revocation_date: Option<DateTimeWithTimeZone>,
+    /// `iap_subscriptions.revocation_reason` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub revocation_reason: Option<String>,
+    /// `iap_subscriptions.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
+    /// `iap_subscriptions.updated_at` 列。
     pub updated_at: DateTimeWithTimeZone,
 }
 
+/// `iap_subscriptions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

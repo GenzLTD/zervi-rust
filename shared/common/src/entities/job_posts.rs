@@ -3,29 +3,41 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `job_posts` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "job_posts")]
 pub struct Model {
+    /// `job_posts.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `job_posts.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `job_posts.title` 列。
     #[sea_orm(column_type = "Text")]
     pub title: String,
+    /// `job_posts.company` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub company: Option<String>,
+    /// `job_posts.description` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub description: Option<String>,
+    /// `job_posts.requirements` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub requirements: Option<String>,
+    /// `job_posts.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `job_posts.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `job_posts.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `job_posts` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

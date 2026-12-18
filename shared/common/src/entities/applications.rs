@@ -3,29 +3,42 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `applications` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "applications")]
 pub struct Model {
+    /// `applications.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `applications.seeker_user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub seeker_user_id: String,
+    /// `applications.resume_id` 列。
     pub resume_id: i64,
+    /// `applications.job_id` 列。
     #[sea_orm(column_type = "Text")]
     pub job_id: String,
+    /// `applications.enterprise_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub enterprise_id: Option<String>,
+    /// `applications.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `applications.metadata` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata: Option<String>,
+    /// `applications.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
+    /// `applications.updated_at` 列。
     pub updated_at: DateTimeWithTimeZone,
+    /// `applications.withdrawn_at` 列。
     pub withdrawn_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `applications` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Documents`。
     #[sea_orm(
         belongs_to = "super::documents::Entity",
         from = "Column::ResumeId",
@@ -34,6 +47,7 @@ pub enum Relation {
         on_delete = "Restrict"
     )]
     Documents,
+    /// 关联 `Enterprises`。
     #[sea_orm(
         belongs_to = "super::enterprises::Entity",
         from = "Column::EnterpriseId",
@@ -42,6 +56,7 @@ pub enum Relation {
         on_delete = "SetNull"
     )]
     Enterprises,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::SeekerUserId",

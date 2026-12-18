@@ -1,3 +1,5 @@
+//! JobFirst 切片服务：本地职位匹配演示接口。
+
 mod match_algo;
 mod models;
 mod store;

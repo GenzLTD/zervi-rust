@@ -3,35 +3,50 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `match_reports` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "match_reports")]
 pub struct Model {
+    /// `match_reports.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `match_reports.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `match_reports.resume_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub resume_id: Option<String>,
+    /// `match_reports.resume_snapshot` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub resume_snapshot: Option<String>,
+    /// `match_reports.title` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub title: Option<String>,
+    /// `match_reports.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `match_reports.summary` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub summary: Option<String>,
+    /// `match_reports.metadata` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata: Option<String>,
+    /// `match_reports.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `match_reports.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `match_reports` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `MatchReportItems`。
     #[sea_orm(has_many = "super::match_report_items::Entity")]
     MatchReportItems,
+    /// 关联 `ReportSharing`。
     #[sea_orm(has_many = "super::report_sharing::Entity")]
     ReportSharing,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

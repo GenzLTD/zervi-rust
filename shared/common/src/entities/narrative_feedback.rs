@@ -3,27 +3,39 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `narrative_feedback` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "narrative_feedback")]
 pub struct Model {
+    /// `narrative_feedback.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `narrative_feedback.session_id` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub session_id: String,
+    /// `narrative_feedback.resonated` 列。
     pub resonated: i32,
+    /// `narrative_feedback.navigator_quote` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub navigator_quote: Option<String>,
+    /// `narrative_feedback.would_replay` 列。
     pub would_replay: Option<i32>,
+    /// `narrative_feedback.shared` 列。
     pub shared: i32,
+    /// `narrative_feedback.share_channel` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub share_channel: Option<String>,
+    /// `narrative_feedback.open_feedback` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub open_feedback: Option<String>,
+    /// `narrative_feedback.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `narrative_feedback` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `NarrativeSessions`。
     #[sea_orm(
         belongs_to = "super::narrative_sessions::Entity",
         from = "Column::SessionId",

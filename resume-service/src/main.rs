@@ -1,3 +1,5 @@
+//! 简历服务：简历读写与过期授权清扫。
+
 mod routes;
 mod sweep;
 

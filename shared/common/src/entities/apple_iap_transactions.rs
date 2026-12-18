@@ -3,28 +3,39 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `apple_iap_transactions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "apple_iap_transactions")]
 pub struct Model {
+    /// `apple_iap_transactions.id` 列。
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
+    /// `apple_iap_transactions.transaction_id` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub transaction_id: String,
+    /// `apple_iap_transactions.original_transaction_id` 列。
     #[sea_orm(column_type = "Text")]
     pub original_transaction_id: String,
+    /// `apple_iap_transactions.notification_uuid` 列。
     #[sea_orm(column_type = "Text", nullable, unique)]
     pub notification_uuid: Option<String>,
+    /// `apple_iap_transactions.notification_type` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub notification_type: Option<String>,
+    /// `apple_iap_transactions.subtype` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub subtype: Option<String>,
+    /// `apple_iap_transactions.environment` 列。
     #[sea_orm(column_type = "Text")]
     pub environment: String,
+    /// `apple_iap_transactions.raw_payload` 列。
     #[sea_orm(column_type = "JsonBinary")]
     pub raw_payload: Json,
+    /// `apple_iap_transactions.processed_at` 列。
     pub processed_at: DateTimeWithTimeZone,
 }
 
+/// `apple_iap_transactions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

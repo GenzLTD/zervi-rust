@@ -3,26 +3,36 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `fleets` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "fleets")]
 pub struct Model {
+    /// `fleets.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `fleets.name` 列。
     #[sea_orm(column_type = "Text")]
     pub name: String,
+    /// `fleets.captain_id` 列。
     #[sea_orm(column_type = "Text")]
     pub captain_id: String,
+    /// `fleets.description` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub description: Option<String>,
+    /// `fleets.invite_code` 列。
     #[sea_orm(column_type = "Text", nullable, unique)]
     pub invite_code: Option<String>,
+    /// `fleets.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `fleets` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `FleetMembers`。
     #[sea_orm(has_many = "super::fleet_members::Entity")]
     FleetMembers,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::CaptainId",

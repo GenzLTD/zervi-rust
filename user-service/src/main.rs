@@ -1,3 +1,5 @@
+//! 用户服务：资料读写与账号相关接口。
+
 use axum::{
     middleware,
     routing::{get, put},
@@ -22,9 +24,12 @@ mod jwt_middleware;
 use config::Config;
 use utils::jwt::JwtService;
 
+/// 用户服务的请求状态。
 #[derive(Clone)]
 pub struct AppState {
+    /// 数据库连接。
     pub db: DatabaseConnection,
+    /// JWT 校验。
     pub jwt_service: JwtService,
 }
 

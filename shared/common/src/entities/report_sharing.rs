@@ -3,34 +3,50 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `report_sharing` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "report_sharing")]
 pub struct Model {
+    /// `report_sharing.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `report_sharing.report_id` 列。
     #[sea_orm(column_type = "Text")]
     pub report_id: String,
+    /// `report_sharing.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `report_sharing.shared_with_type` 列。
     #[sea_orm(column_type = "Text")]
     pub shared_with_type: String,
+    /// `report_sharing.shared_with_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub shared_with_id: Option<String>,
+    /// `report_sharing.shared_dimensions` 列。
     #[sea_orm(column_type = "Text")]
     pub shared_dimensions: String,
+    /// `report_sharing.purpose` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub purpose: Option<String>,
+    /// `report_sharing.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `report_sharing.granted_at` 列。
     pub granted_at: Option<DateTimeWithTimeZone>,
+    /// `report_sharing.revoked_at` 列。
     pub revoked_at: Option<DateTimeWithTimeZone>,
+    /// `report_sharing.expires_at` 列。
     pub expires_at: Option<DateTimeWithTimeZone>,
+    /// `report_sharing.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `report_sharing.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `report_sharing` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `MatchReports`。
     #[sea_orm(
         belongs_to = "super::match_reports::Entity",
         from = "Column::ReportId",
@@ -39,6 +55,7 @@ pub enum Relation {
         on_delete = "Cascade"
     )]
     MatchReports,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

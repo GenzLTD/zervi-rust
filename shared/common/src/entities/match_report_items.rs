@@ -3,63 +3,92 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `match_report_items` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "match_report_items")]
 pub struct Model {
+    /// `match_report_items.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `match_report_items.report_id` 列。
     #[sea_orm(column_type = "Text")]
     pub report_id: String,
+    /// `match_report_items.job_title` 列。
     #[sea_orm(column_type = "Text")]
     pub job_title: String,
+    /// `match_report_items.company_name` 列。
     #[sea_orm(column_type = "Text")]
     pub company_name: String,
+    /// `match_report_items.location` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub location: Option<String>,
+    /// `match_report_items.salary_range` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub salary_range: Option<String>,
+    /// `match_report_items.jd_snapshot` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub jd_snapshot: Option<String>,
+    /// `match_report_items.overall_score` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub overall_score: Option<f64>,
+    /// `match_report_items.background_match` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub background_match: Option<f64>,
+    /// `match_report_items.skills_overlap` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub skills_overlap: Option<f64>,
+    /// `match_report_items.experience_relevance` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub experience_relevance: Option<f64>,
+    /// `match_report_items.seniority` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub seniority: Option<f64>,
+    /// `match_report_items.language_requirement` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub language_requirement: Option<f64>,
+    /// `match_report_items.company_score` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub company_score: Option<f64>,
+    /// `match_report_items.salary_match` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub salary_match: Option<f64>,
+    /// `match_report_items.location_match` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub location_match: Option<f64>,
+    /// `match_report_items.culture_workload_match` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub culture_workload_match: Option<f64>,
+    /// `match_report_items.match_reason` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub match_reason: Option<String>,
+    /// `match_report_items.matched_skills` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub matched_skills: Option<String>,
+    /// `match_report_items.missing_skills` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub missing_skills: Option<String>,
+    /// `match_report_items.fit_bullets` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub fit_bullets: Option<String>,
+    /// `match_report_items.gap_analysis` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub gap_analysis: Option<String>,
+    /// `match_report_items.improvement_plan` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub improvement_plan: Option<String>,
+    /// `match_report_items.credit_snapshot` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub credit_snapshot: Option<String>,
+    /// `match_report_items.rank_order` 列。
     pub rank_order: Option<i32>,
+    /// `match_report_items.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `match_report_items` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `MatchReports`。
     #[sea_orm(
         belongs_to = "super::match_reports::Entity",
         from = "Column::ReportId",

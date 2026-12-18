@@ -4,7 +4,7 @@ use crate::services::deepseek_client::{ExtractedPoetryProfile, ExtractedResumeIn
 /// 支持本地 LLM 和远程 API 两种实现
 #[allow(clippy::double_must_use)]
 #[async_trait::async_trait]
-pub trait LLMClient: Send + Sync {
+pub trait LlmClient: Send + Sync {
     /// 提取简历信息
     async fn extract_resume_info(
         &self,
@@ -39,9 +39,9 @@ pub trait LLMClient: Send + Sync {
     ) -> Result<QualityScore, anyhow::Error>;
 }
 
-// 为 DeepSeekClient 实现 LLMClient trait
+// 为 DeepSeekClient 实现 LlmClient trait
 #[async_trait::async_trait]
-impl LLMClient for crate::services::deepseek_client::DeepSeekClient {
+impl LlmClient for crate::services::deepseek_client::DeepSeekClient {
     async fn extract_resume_info(
         &self,
         document_text: &str,
@@ -81,11 +81,11 @@ impl LLMClient for crate::services::deepseek_client::DeepSeekClient {
     }
 }
 
-// 为 LocalLLMClient 实现 LLMClient trait
+// 为 LocalLlmClient 实现 LlmClient trait
 // （进程内 GGUF 仅在 `--features local-llm` 时存在）
 #[cfg(feature = "local-llm")]
 #[async_trait::async_trait]
-impl LLMClient for crate::services::local_llm_client::LocalLLMClient {
+impl LlmClient for crate::services::local_llm_client::LocalLlmClient {
     async fn extract_resume_info(
         &self,
         document_text: &str,

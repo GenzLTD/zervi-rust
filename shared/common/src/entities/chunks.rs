@@ -3,23 +3,33 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `chunks` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "chunks")]
 pub struct Model {
+    /// `chunks.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `chunks.document_id` 列。
     pub document_id: i32,
+    /// `chunks.chunk_index` 列。
     pub chunk_index: i32,
+    /// `chunks.content` 列。
     #[sea_orm(column_type = "Text")]
     pub content: String,
+    /// `chunks.char_count` 列。
     pub char_count: Option<i32>,
+    /// `chunks.metadata` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata: Option<String>,
+    /// `chunks.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `chunks` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Documents`。
     #[sea_orm(
         belongs_to = "super::documents::Entity",
         from = "Column::DocumentId",

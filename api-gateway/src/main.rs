@@ -1,3 +1,5 @@
+//! API 网关：对外暴露 `/v1/*`，并把请求转到后端服务。
+
 use axum::{
     body::Body,
     extract::{Request, State},

@@ -3,27 +3,39 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `share_codes` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "share_codes")]
 pub struct Model {
+    /// `share_codes.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `share_codes.code` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub code: String,
+    /// `share_codes.owner_id` 列。
     #[sea_orm(column_type = "Text")]
     pub owner_id: String,
+    /// `share_codes.scope` 列。
     #[sea_orm(column_type = "Text")]
     pub scope: String,
+    /// `share_codes.max_access_count` 列。
     pub max_access_count: i32,
+    /// `share_codes.access_count` 列。
     pub access_count: i32,
+    /// `share_codes.expires_at` 列。
     pub expires_at: DateTimeWithTimeZone,
+    /// `share_codes.status` 列。
     #[sea_orm(column_type = "Text")]
     pub status: String,
+    /// `share_codes.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `share_codes` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::OwnerId",

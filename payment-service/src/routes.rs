@@ -73,6 +73,7 @@ use crate::jws::{JwsVerifier, TransactionInfo};
 use crate::jwt::AppleJwtConfig;
 use crate::state_machine::{self, sub_status, StateTransition, SubscriptionAction};
 
+/// 挂载 Apple webhook / verify / restore 与 healthz。
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/v1/payment/apple/webhook", post(webhook))

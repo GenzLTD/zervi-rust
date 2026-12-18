@@ -3,26 +3,38 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `challenge_entries` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "challenge_entries")]
 pub struct Model {
+    /// `challenge_entries.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `challenge_entries.round_id` 列。
     pub round_id: i32,
+    /// `challenge_entries.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `challenge_entries.translation` 列。
     #[sea_orm(column_type = "Text")]
     pub translation: String,
+    /// `challenge_entries.note` 列。
     #[sea_orm(column_type = "Text")]
     pub note: String,
+    /// `challenge_entries.license_accepted` 列。
     pub license_accepted: i32,
+    /// `challenge_entries.vote_count` 列。
     pub vote_count: i32,
+    /// `challenge_entries.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `challenge_entries.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `challenge_entries` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `ChallengeRounds`。
     #[sea_orm(
         belongs_to = "super::challenge_rounds::Entity",
         from = "Column::RoundId",
@@ -31,6 +43,7 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     ChallengeRounds,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

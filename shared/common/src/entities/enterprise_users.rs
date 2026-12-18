@@ -3,22 +3,30 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `enterprise_users` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "enterprise_users")]
 pub struct Model {
+    /// `enterprise_users.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `enterprise_users.enterprise_id` 列。
     #[sea_orm(column_type = "Text")]
     pub enterprise_id: String,
+    /// `enterprise_users.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `enterprise_users.role` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub role: Option<String>,
+    /// `enterprise_users.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `enterprise_users` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Enterprises`。
     #[sea_orm(
         belongs_to = "super::enterprises::Entity",
         from = "Column::EnterpriseId",
@@ -27,6 +35,7 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     Enterprises,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

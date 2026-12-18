@@ -3,30 +3,42 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `audit_logs` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "audit_logs")]
 pub struct Model {
+    /// `audit_logs.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `audit_logs.actor` 列。
     #[sea_orm(column_type = "Text")]
     pub actor: String,
+    /// `audit_logs.action` 列。
     #[sea_orm(column_type = "Text")]
     pub action: String,
+    /// `audit_logs.resource_type` 列。
     #[sea_orm(column_type = "Text")]
     pub resource_type: String,
+    /// `audit_logs.resource_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub resource_id: Option<String>,
+    /// `audit_logs.consent_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub consent_id: Option<String>,
+    /// `audit_logs.metadata` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata: Option<String>,
+    /// `audit_logs.ip` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub ip: Option<String>,
+    /// `audit_logs.user_agent` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_agent: Option<String>,
+    /// `audit_logs.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `audit_logs` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

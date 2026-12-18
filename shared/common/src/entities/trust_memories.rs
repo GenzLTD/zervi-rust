@@ -3,25 +3,35 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `trust_memories` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "trust_memories")]
 pub struct Model {
+    /// `trust_memories.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `trust_memories.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `trust_memories.session_type` 列。
     #[sea_orm(column_type = "Text")]
     pub session_type: String,
+    /// `trust_memories.session_id` 列。
     #[sea_orm(column_type = "Text")]
     pub session_id: String,
+    /// `trust_memories.memory_content` 列。
     #[sea_orm(column_type = "Text")]
     pub memory_content: String,
+    /// `trust_memories.memory_level` 列。
     pub memory_level: Option<i32>,
+    /// `trust_memories.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `trust_memories` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

@@ -3,26 +3,36 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `enterprises` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "enterprises")]
 pub struct Model {
+    /// `enterprises.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `enterprises.name` 列。
     #[sea_orm(column_type = "Text")]
     pub name: String,
+    /// `enterprises.domain` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub domain: Option<String>,
+    /// `enterprises.plan` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub plan: Option<String>,
+    /// `enterprises.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `enterprises` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Applications`。
     #[sea_orm(has_many = "super::applications::Entity")]
     Applications,
+    /// 关联 `Candidates`。
     #[sea_orm(has_many = "super::candidates::Entity")]
     Candidates,
+    /// 关联 `EnterpriseUsers`。
     #[sea_orm(has_many = "super::enterprise_users::Entity")]
     EnterpriseUsers,
 }

@@ -3,20 +3,27 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `huawei_push_tokens` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "huawei_push_tokens")]
 pub struct Model {
+    /// `huawei_push_tokens.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `huawei_push_tokens.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `huawei_push_tokens.push_token` 列。
     #[sea_orm(column_type = "Text")]
     pub push_token: String,
+    /// `huawei_push_tokens.created_at` 列。
     pub created_at: Option<i64>,
 }
 
+/// `huawei_push_tokens` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

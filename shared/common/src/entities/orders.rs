@@ -3,39 +3,56 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `orders` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "orders")]
 pub struct Model {
+    /// `orders.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `orders.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `orders.plan_id` 列。
     #[sea_orm(column_type = "Text")]
     pub plan_id: String,
+    /// `orders.tier` 列。
     #[sea_orm(column_type = "Text")]
     pub tier: String,
+    /// `orders.amount` 列。
     #[sea_orm(column_type = "Double")]
     pub amount: f64,
+    /// `orders.currency` 列。
     #[sea_orm(column_type = "Text")]
     pub currency: String,
+    /// `orders.out_trade_no` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub out_trade_no: String,
+    /// `orders.transaction_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub transaction_id: Option<String>,
+    /// `orders.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `orders.prepay_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub prepay_id: Option<String>,
+    /// `orders.qr_code_url` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub qr_code_url: Option<String>,
+    /// `orders.metadata_json` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata_json: Option<String>,
+    /// `orders.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `orders.paid_at` 列。
     pub paid_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `orders` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

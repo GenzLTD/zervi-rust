@@ -8,17 +8,17 @@ use super::{
     deepseek_client::{DeepSeekClient, ExtractedPoetryProfile, ExtractedResumeInfo, QualityScore},
     document_classifier::{ClassificationResult, DocumentClassifier, DocumentType},
     document_router::DocumentRouter,
-    jd_parser::{JDParser, JobDescription},
-    llm_trait::LLMClient,
-    mineru_client::MinerUClient,
-    paddleocr_client::PaddleOCRClient,
+    jd_parser::{JdParser, JobDescription},
+    llm_trait::LlmClient,
+    mineru_client::MineruClient,
+    paddleocr_client::PaddleOcrClient,
     pdf_parser::PdfParser,
-    pyresparser_client::PyResParserClient,
+    pyresparser_client::PyresparserClient,
 };
 
 // 进程内 GGUF 推理客户端（仅 `--features local-llm` 时存在）
 #[cfg(feature = "local-llm")]
-use super::local_llm_client::LocalLLMClient;
+use super::local_llm_client::LocalLlmClient;
 
 #[derive(Clone)]
 pub struct DocumentProcessor {
@@ -27,19 +27,19 @@ pub struct DocumentProcessor {
     // 文档分类器
     classifier: Arc<DocumentClassifier>,
     // JD解析器
-    jd_parser: Arc<JDParser>,
+    jd_parser: Arc<JdParser>,
     // 多引擎客户端
-    _pyresparser: Arc<PyResParserClient>,
-    paddleocr: Arc<PaddleOCRClient>, // OCR客户端
-    _mineru: Option<Arc<MinerUClient>>,
-    llm_client: Arc<dyn LLMClient>, // 统一的 LLM 客户端（支持本地/远程）
+    _pyresparser: Arc<PyresparserClient>,
+    paddleocr: Arc<PaddleOcrClient>, // OCR客户端
+    _mineru: Option<Arc<MineruClient>>,
+    llm_client: Arc<dyn LlmClient>, // 统一的 LLM 客户端（支持本地/远程）
     temp_dir: PathBuf,
     // 配置
     _enable_intelligent_routing: bool,
     enable_ocr: bool, // 是否启用OCR
 }
 
-// 安全实现 Send 和 Sync：虽然 LLMClient trait object 可能包含非 Send/Sync 类型（如 LocalLLMClient），
+// 安全实现 Send 和 Sync：虽然 LlmClient trait object 可能包含非 Send/Sync 类型（如 LocalLlmClient），
 // 但所有实现都通过 Arc<Mutex<>> 保护，可以安全跨线程传递和共享
 unsafe impl Send for DocumentProcessor {}
 unsafe impl Sync for DocumentProcessor {}
@@ -56,7 +56,7 @@ impl DocumentProcessor {
         enable_mineru: bool,
     ) -> anyhow::Result<Self> {
         Self::new_with_llm(
-            Arc::new(deepseek) as Arc<dyn LLMClient>,
+            Arc::new(deepseek) as Arc<dyn LlmClient>,
             pyresparser_url,
             paddleocr_url,
             mineru_url,
@@ -70,7 +70,7 @@ impl DocumentProcessor {
     /// （进程内 GGUF 仅在 `--features local-llm` 时可用）
     #[cfg(feature = "local-llm")]
     pub fn new_with_local_llm(
-        local_llm: LocalLLMClient,
+        local_llm: LocalLlmClient,
         pyresparser_url: String,
         paddleocr_url: String,
         mineru_url: Option<String>,
@@ -79,7 +79,7 @@ impl DocumentProcessor {
         enable_mineru: bool,
     ) -> anyhow::Result<Self> {
         Self::new_with_llm(
-            Arc::new(local_llm) as Arc<dyn LLMClient>,
+            Arc::new(local_llm) as Arc<dyn LlmClient>,
             pyresparser_url,
             paddleocr_url,
             mineru_url,
@@ -91,7 +91,7 @@ impl DocumentProcessor {
 
     /// 使用统一的 LLM 客户端创建 DocumentProcessor（内部方法）
     fn new_with_llm(
-        llm_client: Arc<dyn LLMClient>,
+        llm_client: Arc<dyn LlmClient>,
         pyresparser_url: String,
         paddleocr_url: String,
         mineru_url: Option<String>,
@@ -110,15 +110,15 @@ impl DocumentProcessor {
 
         // 初始化分类器和JD解析器
         let classifier = Arc::new(DocumentClassifier::new());
-        let jd_parser = Arc::new(JDParser::new());
+        let jd_parser = Arc::new(JdParser::new());
 
         // 初始化客户端
         let pyresparser =
-            Arc::new(PyResParserClient::new(pyresparser_url).map_err(|e| anyhow::anyhow!("{e}"))?);
-        let paddleocr = Arc::new(PaddleOCRClient::new(paddleocr_url));
+            Arc::new(PyresparserClient::new(pyresparser_url).map_err(|e| anyhow::anyhow!("{e}"))?);
+        let paddleocr = Arc::new(PaddleOcrClient::new(paddleocr_url));
         let mineru = match mineru_url {
             Some(url) => Some(Arc::new(
-                MinerUClient::new(Some(url)).map_err(|e| anyhow::anyhow!("{e}"))?,
+                MineruClient::new(Some(url)).map_err(|e| anyhow::anyhow!("{e}"))?,
             )),
             None => None,
         };

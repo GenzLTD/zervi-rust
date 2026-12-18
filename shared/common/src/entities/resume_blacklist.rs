@@ -12,28 +12,39 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `resume_blacklist` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "resume_blacklist")]
 pub struct Model {
+    /// `resume_blacklist.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `resume_blacklist.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `resume_blacklist.match_kind` 列。
     #[sea_orm(column_type = "Text")]
     pub match_kind: String,
+    /// `resume_blacklist.company_name` 列。
     #[sea_orm(column_type = "Text")]
     pub company_name: String,
+    /// `resume_blacklist.credit_code` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub credit_code: Option<String>,
+    /// `resume_blacklist.enterprise_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub enterprise_id: Option<String>,
+    /// `resume_blacklist.note` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub note: Option<String>,
+    /// `resume_blacklist.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
 }
 
+/// `resume_blacklist` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

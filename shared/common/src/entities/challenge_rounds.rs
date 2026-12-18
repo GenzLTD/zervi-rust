@@ -3,27 +3,39 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `challenge_rounds` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "challenge_rounds")]
 pub struct Model {
+    /// `challenge_rounds.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `challenge_rounds.week_key` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub week_key: String,
+    /// `challenge_rounds.poem_id` 列。
     pub poem_id: i32,
+    /// `challenge_rounds.title` 列。
     #[sea_orm(column_type = "Text")]
     pub title: String,
+    /// `challenge_rounds.status` 列。
     #[sea_orm(column_type = "Text")]
     pub status: String,
+    /// `challenge_rounds.starts_at` 列。
     pub starts_at: DateTimeWithTimeZone,
+    /// `challenge_rounds.ends_at` 列。
     pub ends_at: DateTimeWithTimeZone,
+    /// `challenge_rounds.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `challenge_rounds` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `ChallengeEntries`。
     #[sea_orm(has_many = "super::challenge_entries::Entity")]
     ChallengeEntries,
+    /// 关联 `Poems`。
     #[sea_orm(
         belongs_to = "super::poems::Entity",
         from = "Column::PoemId",
