@@ -172,6 +172,9 @@ fn app() -> Router {
         .route("/v1/jobs/search", any(route_to_job_service))
         .route("/v1/jobs/seed-demo", any(route_to_job_service))
         .route("/v1/jobs/recommend", any(route_to_job_service))
+        .route("/v1/jobs/seeking/start", any(route_to_job_service))
+        .route("/v1/jobs/seeking/stop", any(route_to_job_service))
+        .route("/v1/jobs/seeking/status", any(route_to_job_service))
         .route("/v1/jobs/:job_id", any(route_to_job_service))
 
         // 招聘会求职者面（企业 / 预约 / 收藏 / 反馈 / 服务记录）→ job-service。

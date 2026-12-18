@@ -76,6 +76,15 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
         Err(resp) => return resp,
     };
 
+    let purpose = if scope == "application_submit" {
+        "explicit".to_string()
+    } else {
+        payload
+            .purpose
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(scope.clone())
+    };
+
     let existing = sqlx::query(
         "SELECT id FROM consents
          WHERE user_id = $1 AND scope = $2 AND status = 'granted'
@@ -98,11 +107,19 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
         }
     };
     if let Some(consent_id) = existing_id {
+        if scope == "application_submit" {
+            let _ = sqlx::query(
+                "UPDATE consents SET purpose = 'explicit', updated_at = now()
+                 WHERE id = $1 AND (purpose IS NULL OR purpose NOT LIKE 'explicit%')",
+            )
+            .bind(&consent_id)
+            .execute(&db)
+            .await;
+        }
         return Json(json!({ "granted": true, "consent_id": consent_id })).into_response();
     }
 
     let id = uuid::Uuid::new_v4().to_string();
-    let purpose = payload.purpose.filter(|s| !s.trim().is_empty()).unwrap_or(scope.clone());
     let inserted = sqlx::query(
         "INSERT INTO consents
             (id, user_id, scope, purpose, status, granted_at, created_at, updated_at)
@@ -127,7 +144,7 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
 
 async fn status_map(db: &sqlx::PgPool, user_id: &str) -> Result<Map<String, Value>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT scope FROM consents WHERE user_id = $1 AND status = 'granted'",
+        "SELECT scope, purpose FROM consents WHERE user_id = $1 AND status = 'granted'",
     )
     .bind(user_id)
     .fetch_all(db)
@@ -135,7 +152,18 @@ async fn status_map(db: &sqlx::PgPool, user_id: &str) -> Result<Map<String, Valu
     let mut map = Map::new();
     for row in rows {
         let scope: String = row.get("scope");
-        map.insert(scope, Value::Bool(true));
+        let granted = if scope == "application_submit" {
+            let purpose: Option<String> = row.get("purpose");
+            application_purpose_counts(purpose.as_deref().unwrap_or(""))
+        } else {
+            true
+        };
+        map.insert(scope, Value::Bool(granted));
     }
     Ok(map)
+}
+
+fn application_purpose_counts(purpose: &str) -> bool {
+    let text = purpose.trim();
+    text == "explicit" || text.starts_with("explicit:")
 }

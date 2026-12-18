@@ -14,8 +14,8 @@ use axum::{
 };
 use common::entities::{documents, job_posts};
 use common::looma::{
-    consume_daily, fail, now_tz, require_tier, resolve_principal, AppState, AuthMode, Principal,
-    Resource,
+    consume_daily, fail, now_tz, require_consent, require_tier, resolve_principal, AppState,
+    AuthMode, Principal, Resource,
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set,
@@ -38,6 +38,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/search", get(list_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
+        .route("/v1/jobs/seeking/start", axum::routing::post(crate::jobfair::start_seeking))
+        .route("/v1/jobs/seeking/stop", axum::routing::post(crate::jobfair::stop_seeking))
+        .route("/v1/jobs/seeking/status", get(crate::jobfair::seeking_status))
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/:job_id", get(job_detail))
         .route("/v1/companies", get(crate::jobfair::list_companies))
@@ -88,22 +91,26 @@ struct RecommendQuery {
     limit: Option<i64>,
 }
 
-/// `GET /v1/jobs/recommend`。106 未登录是 401，这里同样要求登录。
-/// `limit` 缺省 10、上限 100；不再把空查询丢给列表接口（那会忽略 limit 并返回整表）。
+/// `GET /v1/jobs/recommend`。只在求职会话里，用动作记录和 JD 需求出岗位。
+/// 不读简历，不写投递，不发面试。`limit` 缺省 10、上限 100。
 async fn recommend_jobs(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(q): Query<RecommendQuery>,
 ) -> Response {
-    if let Err(resp) = auth(&state, &headers, AuthMode::Required).await {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_consent(&state, &principal, "jobseeker_core").await {
         return resp;
     }
-    let wire = crate::jobfair::JobsWireQuery {
-        page: Some(1),
-        page_size: Some(crate::jobfair::recommend_limit(q.limit)),
-        ..Default::default()
-    };
-    crate::jobfair::list_jobs(State(state), headers, Query(wire)).await
+    crate::jobfair::recommend_in_session(
+        &state,
+        &principal.user_id,
+        crate::jobfair::recommend_limit(q.limit),
+    )
+    .await
 }
 
 async fn job_detail(
@@ -168,10 +175,16 @@ async fn match_jobs(
     headers: HeaderMap,
     Json(body): Json<MatchBody>,
 ) -> Response {
-    let principal = match auth(&state, &headers, AuthMode::Optional).await {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
         Err(r) => return r,
     };
+    if let Err(r) = require_consent(&state, &principal, "job_match").await {
+        return r;
+    }
+    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+        return r;
+    }
     if body.resume_text.trim().len() < 20 {
         return fail(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -243,6 +256,13 @@ async fn jd_match(
             "unprocessable",
             "jd 内容不足以计算匹配",
         );
+    }
+    if let Err(r) = require_consent(&state, &principal, "job_match").await {
+        return r;
+    }
+    // 会话检查在取简历之前。静默期不查 documents 里的简历正文。
+    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+        return r;
     }
     // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404（不区分，防探测）。
     let resume_id = if !body.resume_id.trim().is_empty() {
@@ -466,6 +486,12 @@ async fn jd_deep_match(
         Ok(p) => p,
         Err(r) => return r,
     };
+    if let Err(r) = require_consent(&state, &principal, "job_match").await {
+        return r;
+    }
+    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+        return r;
+    }
     let Ok(match_id) = body.match_id.trim().parse::<i64>() else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "match_id required");
     };

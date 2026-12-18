@@ -17,7 +17,8 @@ use axum::{
 use common::entities::documents;
 use common::looma::{fail, require_consent, resolve_principal, AppState, AuthMode, Principal};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, Statement,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+    Statement,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -85,6 +86,258 @@ fn demo_seed_allowed(companies: i64, sessions: i64, jobs: i64) -> bool {
 /// `GET /v1/jobs/recommend?limit=`。缺省 10，与 106 的 top-10 相同；上限与列表 `page_size` 相同。
 pub(crate) fn recommend_limit(raw: Option<i64>) -> i64 {
     raw.unwrap_or(10).clamp(1, 100)
+}
+
+/// 求职会话未开启时拒绝。静默期即使同意还在，也不进入读简历的匹配。
+pub(crate) async fn require_seeking_session(
+    state: &AppState,
+    user_id: &str,
+) -> Result<(), Response> {
+    match seeking_is_active(state, user_id).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(fail(
+            StatusCode::FORBIDDEN,
+            "seeking_inactive",
+            "求职会话未开启。打开匹配后才会处理简历，静默期不会读取简历。",
+        )),
+        Err(e) => Err(fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            e,
+        )),
+    }
+}
+
+async fn seeking_is_active(state: &AppState, user_id: &str) -> Result<bool, String> {
+    let row = query_one(
+        state,
+        "SELECT status FROM seeking_sessions WHERE user_id = $1",
+        vec![user_id.to_string().into()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(row
+        .map(|r| text(&r, "status") == "active")
+        .unwrap_or(false))
+}
+
+async fn write_seeking(state: &AppState, user_id: &str, active: bool) -> Result<(), String> {
+    let sql = if active {
+        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at)
+         VALUES ($1, 'active', now(), NULL)
+         ON CONFLICT (user_id) DO UPDATE
+         SET status = 'active', started_at = now(), ended_at = NULL"
+    } else {
+        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at)
+         VALUES ($1, 'ended', now(), now())
+         ON CONFLICT (user_id) DO UPDATE
+         SET status = 'ended', ended_at = now()"
+    };
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            sql,
+            [user_id.to_string().into()],
+        ))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub async fn start_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
+        return r;
+    }
+    if let Err(e) = write_seeking(&state, &principal.user_id, true).await {
+        return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
+    }
+    Json(json!({ "session": "active", "active": true })).into_response()
+}
+
+pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    if let Err(e) = write_seeking(&state, &principal.user_id, false).await {
+        return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
+    }
+    Json(json!({ "session": "ended", "active": false })).into_response()
+}
+
+pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    match seeking_is_active(&state, &principal.user_id).await {
+        Ok(active) => Json(json!({
+            "session": if active { "active" } else { "ended" },
+            "active": active,
+        }))
+        .into_response(),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    }
+}
+
+fn signal_tokens(text: &str) -> HashSet<String> {
+    let mut tokens = HashSet::new();
+    let mut buf = String::new();
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            buf.push(ch);
+        } else if !buf.is_empty() {
+            push_token(&mut tokens, &buf);
+            buf.clear();
+        }
+    }
+    if !buf.is_empty() {
+        push_token(&mut tokens, &buf);
+    }
+    tokens
+}
+
+fn push_token(tokens: &mut HashSet<String>, buf: &str) {
+    let word = buf.to_lowercase();
+    if word.chars().count() >= 2 {
+        tokens.insert(word.clone());
+    }
+    let cjk: Vec<char> = word
+        .chars()
+        .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
+        .collect();
+    for pair in cjk.windows(2) {
+        tokens.insert(pair.iter().collect());
+    }
+}
+
+fn field_text(job: &Value, keys: &[&str]) -> String {
+    for key in keys {
+        if let Some(value) = job.get(*key) {
+            if let Some(text) = value.as_str() {
+                if !text.is_empty() {
+                    return text.to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+/// 按动作记录和 JD 需求重合度排序。没有信号时返回空，不改用简历全文。
+pub(crate) fn rank_jobs_by_signals(jobs: &[Value], signal: &str, limit: usize) -> Vec<Value> {
+    let tokens = signal_tokens(signal);
+    if tokens.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let mut scored: Vec<(i64, Value)> = jobs
+        .iter()
+        .filter_map(|job| {
+            let title = field_text(job, &["title", "job_title"]).to_lowercase();
+            let company = field_text(job, &["company", "company_name", "companyName"]).to_lowercase();
+            let desc = field_text(job, &["description", "requirements"]).to_lowercase();
+            let score = tokens.iter().map(|token| {
+                let mut n = 0;
+                if title.contains(token) {
+                    n += 3;
+                }
+                if company.contains(token) {
+                    n += 2;
+                }
+                if desc.contains(token) {
+                    n += 1;
+                }
+                n
+            }).sum::<i64>();
+            if score <= 0 {
+                return None;
+            }
+            let mut copy = job.clone();
+            copy["signal_score"] = json!(score);
+            Some((score, copy))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().take(limit).map(|(_, job)| job).collect()
+}
+
+async fn collect_session_signals(state: &AppState, user_id: &str) -> Result<String, String> {
+    let mut parts: Vec<String> = Vec::new();
+    let rows = documents::Entity::find()
+        .filter(documents::Column::DocType.eq("jd_match"))
+        .filter(sea_orm::sea_query::Expr::cust_with_values(
+            "metadata::json->>'user_id' = $1",
+            [user_id.to_string()],
+        ))
+        .order_by_desc(documents::Column::CreatedAt)
+        .limit(40)
+        .all(&state.db)
+        .await
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        parts.push(row.title);
+        let meta: Value = row
+            .metadata
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_else(|| json!({}));
+        // 只取 JD，不取简历正文。
+        if let Some(jd) = meta.get("jd_text").and_then(|v| v.as_str()) {
+            parts.push(jd.chars().take(800).collect());
+        }
+    }
+    if let Ok(records) = query_all(
+        state,
+        "SELECT summary FROM service_records WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20",
+        vec![user_id.to_string().into()],
+    )
+    .await
+    {
+        for row in records {
+            parts.push(text(&row, "summary"));
+        }
+    }
+    Ok(parts
+        .into_iter()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// 会话内推荐。只读动作记录和 JD，不写投递，不发面试，不读简历。
+pub async fn recommend_in_session(state: &AppState, user_id: &str, limit: i64) -> Response {
+    if let Err(r) = require_seeking_session(state, user_id).await {
+        return r;
+    }
+    let signal = match collect_session_signals(state, user_id).await {
+        Ok(s) => s,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    };
+    let jobs = match load_job_docs(state).await {
+        Ok(j) => j,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    };
+    let ranked = rank_jobs_by_signals(&jobs, &signal, limit as usize);
+    let message = if signal.trim().is_empty() {
+        "还没有可用的动作记录或 JD 需求，不会改用简历全文。"
+    } else if ranked.is_empty() {
+        "没有与已有动作或 JD 需求重合的岗位。"
+    } else {
+        ""
+    };
+    Json(json!({
+        "jobs": ranked,
+        "total": ranked.len(),
+        "limit": limit,
+        "session": "active",
+        "message": message,
+    }))
+    .into_response()
 }
 
 pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
@@ -1786,7 +2039,7 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 mod tests {
     use super::{
         appointment_record_json, demo_seed_allowed, normalize_doc, normalize_role, past_deadline,
-        recommend_limit, score_doc, session_label_of, upcoming_demo_sessions,
+        rank_jobs_by_signals, recommend_limit, score_doc, session_label_of, upcoming_demo_sessions,
     };
     use serde_json::json;
 
@@ -1894,6 +2147,19 @@ mod tests {
         assert_eq!(recommend_limit(Some(3)), 3);
         assert_eq!(recommend_limit(Some(0)), 1);
         assert_eq!(recommend_limit(Some(5000)), 100);
+    }
+
+    #[test]
+    fn recommend_uses_jd_signals_and_stays_empty_without_them() {
+        let jobs = vec![
+            json!({"id": "a", "title": "后端开发工程师", "company": "南粤", "description": "Rust"}),
+            json!({"id": "b", "title": "会计", "company": "财务所", "description": "报表"}),
+        ];
+        assert!(rank_jobs_by_signals(&jobs, "", 10).is_empty());
+        let ranked = rank_jobs_by_signals(&jobs, "后端开发 JD 需求", 10);
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0]["id"], "a");
+        assert!(ranked[0].get("application_id").is_none());
     }
 
     #[test]

@@ -82,3 +82,11 @@ CREATE TABLE IF NOT EXISTS feedback (
     content    text NOT NULL,
     created_at timestamptz DEFAULT now()
 );
+
+-- 求职会话：打开匹配才 active，离开后 ended。静默期即使同意还在也不读简历。
+CREATE TABLE IF NOT EXISTS seeking_sessions (
+    user_id    text PRIMARY KEY REFERENCES users (id),
+    status     text NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    ended_at   timestamptz
+);
