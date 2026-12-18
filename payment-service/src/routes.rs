@@ -733,15 +733,16 @@ mod tests {
 
     #[test]
     fn verify_body_shape() {
-        let b: VerifyBody =
-            serde_json::from_str(r#"{"transaction_id":"2000000123456789"}"#).unwrap();
+        let b: VerifyBody = serde_json::from_str(r#"{"transaction_id":"2000000123456789"}"#)
+            .expect("fixture JSON should deserialize");
         assert_eq!(b.transaction_id, "2000000123456789");
     }
 
     #[test]
     fn restore_body_shape() {
         let b: RestoreBody =
-            serde_json::from_str(r#"{"original_transaction_id":"2000000123456789"}"#).unwrap();
+            serde_json::from_str(r#"{"original_transaction_id":"2000000123456789"}"#)
+                .expect("fixture JSON should deserialize");
         assert_eq!(b.original_transaction_id, "2000000123456789");
     }
 

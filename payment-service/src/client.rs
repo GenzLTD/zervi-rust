@@ -329,7 +329,8 @@ mod tests {
                 "signedRenewalInfo": "a.b.c"
             }]
         }"#;
-        let s: SubscriptionStatus = serde_json::from_str(raw).unwrap();
+        let s: SubscriptionStatus =
+            serde_json::from_str(raw).expect("fixture JSON should deserialize");
         assert_eq!(s.environment, "Sandbox");
         assert_eq!(s.bundle_id, "com.yedall.planetx");
         assert_eq!(s.app_apple_id, Some(1234567890));
@@ -342,7 +343,8 @@ mod tests {
     #[test]
     fn subscription_status_tolerates_missing_app_apple_id() {
         let raw = r#"{ "environment": "Production", "bundleId": "b", "lastTransactions": [] }"#;
-        let s: SubscriptionStatus = serde_json::from_str(raw).unwrap();
+        let s: SubscriptionStatus =
+            serde_json::from_str(raw).expect("fixture JSON should deserialize");
         assert_eq!(s.app_apple_id, None);
         assert!(s.last_transactions.is_empty());
     }
@@ -350,20 +352,23 @@ mod tests {
     #[test]
     fn transaction_response_decodes() {
         let raw = r#"{ "signedTransactionInfo": "h.p.s" }"#;
-        let w: TransactionResponse = serde_json::from_str(raw).unwrap();
+        let w: TransactionResponse =
+            serde_json::from_str(raw).expect("fixture JSON should deserialize");
         assert_eq!(w.signed_transaction_info, "h.p.s");
     }
 
     #[test]
     fn history_page_decodes_with_optional_fields() {
         let raw = r#"{ "hasMore": true, "revision": "r2", "signedTransactions": ["t1", "t2"] }"#;
-        let h: HistoryResponse = serde_json::from_str(raw).unwrap();
+        let h: HistoryResponse =
+            serde_json::from_str(raw).expect("fixture JSON should deserialize");
         assert!(h.has_more);
         assert_eq!(h.revision.as_deref(), Some("r2"));
         assert_eq!(h.signed_transactions.len(), 2);
 
         let raw_end = r#"{ "hasMore": false }"#;
-        let h2: HistoryResponse = serde_json::from_str(raw_end).unwrap();
+        let h2: HistoryResponse =
+            serde_json::from_str(raw_end).expect("fixture JSON should deserialize");
         assert!(!h2.has_more);
         assert!(h2.revision.is_none());
         assert!(h2.signed_transactions.is_empty());

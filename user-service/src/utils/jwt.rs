@@ -26,6 +26,10 @@ impl JwtService {
     }
 
     /// 生成JWT Token
+    ///
+    /// # Errors
+    ///
+    /// JWT 编码失败时返回错误。
     pub fn generate_token(
         &self,
         user_id: String,
@@ -54,6 +58,10 @@ impl JwtService {
     }
 
     /// 验证JWT Token
+    ///
+    /// # Errors
+    ///
+    /// token 过期时返回 [`AppError::TokenExpired`]；签名或格式无效时返回对应 JWT 错误。
     pub fn verify_token(&self, token: &str) -> Result<Claims> {
         let token_data = decode::<Claims>(
             token,
@@ -73,6 +81,10 @@ impl JwtService {
     }
 
     /// 从Token中提取用户ID（不验证过期时间）
+    ///
+    /// # Errors
+    ///
+    /// token 无法解码时返回 JWT 错误。
     pub fn decode_token_without_validation(&self, token: &str) -> Result<Claims> {
         let mut validation = Validation::default();
         validation.validate_exp = false;
@@ -100,9 +112,11 @@ mod tests {
 
         let token = jwt_service
             .generate_token(user_id.clone(), "candidate", "测试用户", "13800138000")
-            .unwrap();
+            .expect("JWT generation should succeed");
 
-        let claims = jwt_service.verify_token(&token).unwrap();
+        let claims = jwt_service
+            .verify_token(&token)
+            .expect("issued JWT should verify");
         assert_eq!(claims.sub, user_id);
         assert_eq!(claims.role, "candidate");
     }

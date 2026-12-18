@@ -63,6 +63,10 @@ impl DeepSeekClient {
     ///
     /// 保留这个两参签名，是为了让 `optimize_handler` / `batch_upload_handler`
     /// 这些**直接读 env 自己造 client** 的旧调用点不必一起改，也能拿到新默认值。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败时返回错误。
     pub fn new(base_url: String, model: String) -> anyhow::Result<Self> {
         Self::with_params(
             base_url,
@@ -74,6 +78,10 @@ impl DeepSeekClient {
     }
 
     /// 全参数构造：主流程走这条，便于把 `Config` 里的值打日志对账。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败时返回错误。
     pub fn with_params(
         base_url: String,
         model: String,
@@ -108,6 +116,10 @@ impl DeepSeekClient {
     ///
     /// 与 `extract_resume_info_with_memory(text, None)` 完全等价，保留这个
     /// 两参签名是为了让 batch 与优化链路不受注入开关影响。
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或简历 JSON 无法解析时返回错误。
     pub async fn extract_resume_info(
         &self,
         document_text: &str,
@@ -120,6 +132,10 @@ impl DeepSeekClient {
     ///
     /// `memory_block` 由 `services::memory_prompt::render_block` 产出（已脱敏、
     /// 已限长、自带隔离禁令）。传 `None` 时 prompt 与「没有记忆层」逐字节一致。
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或简历 JSON 无法解析时返回错误。
     pub async fn extract_resume_info_with_memory(
         &self,
         document_text: &str,
@@ -170,6 +186,10 @@ impl DeepSeekClient {
     }
 
     /// 提取诗人档案信息
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或诗人档案 JSON 无法解析时返回错误。
     pub async fn extract_poetry_profile(
         &self,
         document_text: &str,
@@ -217,6 +237,10 @@ impl DeepSeekClient {
     }
 
     /// 质量评分
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或评分 JSON 无法解析时返回错误。
     pub async fn score_quality(
         &self,
         extracted_info: &ExtractedResumeInfo,
@@ -625,7 +649,8 @@ mod tests {
     /// 缺失字段（不是 null）走 serde default，不与 null 冲突。
     #[test]
     fn parses_missing_fields() {
-        let info: ExtractedResumeInfo = serde_json::from_str("{}").unwrap();
+        let info: ExtractedResumeInfo =
+            serde_json::from_str("{}").expect("fixture JSON should deserialize");
         assert!(info.education.is_empty());
         assert!(info.skills.is_empty());
     }
@@ -656,7 +681,12 @@ mod tests {
         assert!(prompt.contains(text), "正文被改写");
         assert!(prompt.contains("\"skills\""), "输出格式说明被破坏");
         assert!(
-            prompt.find("历史处理记录").unwrap() < prompt.find("张三").unwrap(),
+            prompt
+                .find("历史处理记录")
+                .expect("prompt should contain the memory section marker")
+                < prompt
+                    .find("张三")
+                    .expect("prompt should contain the resume body"),
             "参考段应在正文之前"
         );
     }
@@ -675,10 +705,18 @@ mod tests {
                 seed: 42,
             },
         };
-        let v = serde_json::to_value(&req).unwrap();
+        let v = serde_json::to_value(&req).expect("value should serialize to JSON");
         let opts = v.get("options").expect("请求体必须含 options");
-        assert_eq!(opts.get("temperature").unwrap(), 0.0);
-        assert_eq!(opts.get("seed").unwrap(), 42);
+        assert_eq!(
+            opts.get("temperature")
+                .expect("request options should include temperature"),
+            0.0
+        );
+        assert_eq!(
+            opts.get("seed")
+                .expect("request options should include seed"),
+            42
+        );
     }
 
     /// env 覆盖：A/B 期要能锁死，生产也要能放开。

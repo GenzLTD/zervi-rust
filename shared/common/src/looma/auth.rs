@@ -565,8 +565,11 @@ mod tests {
         let resp = need_link("sub-abc", Some("a@b.c"), "unlinked_login", "先绑定再来");
         assert_eq!(resp.status(), StatusCode::CONFLICT);
 
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.expect("body");
-        let v: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        let bytes = to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("response body should be readable");
+        let v: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("response body should be JSON");
         assert_eq!(v["error"], "need_link");
         assert_eq!(v["code"], "need_link");
         assert_eq!(v["reason"], "unlinked_login");
@@ -578,8 +581,11 @@ mod tests {
     #[tokio::test]
     async fn need_link_tolerates_missing_email() {
         let resp = need_link("sub-abc", None, "ambiguous_email", "多行");
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.expect("body");
-        let v: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        let bytes = to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("response body should be readable");
+        let v: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("response body should be JSON");
         assert_eq!(v["reason"], "ambiguous_email");
         assert!(v["email"].is_null());
     }

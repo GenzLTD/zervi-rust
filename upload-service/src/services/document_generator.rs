@@ -7,6 +7,10 @@ pub struct DocumentGenerator;
 
 impl DocumentGenerator {
     /// 生成优化后的简历Word文档
+    ///
+    /// # Errors
+    ///
+    /// DOCX 打包写入失败时返回错误。
     pub async fn generate_optimized_resume(
         optimized: &OptimizedResume,
         ats_analysis: &AtsAnalysis,
@@ -150,6 +154,10 @@ impl DocumentGenerator {
     }
 
     /// 生成ATS分析报告
+    ///
+    /// # Errors
+    ///
+    /// DOCX 打包写入失败时返回错误。
     pub async fn generate_ats_report(
         ats_analysis: &AtsAnalysis,
         file_name: &str,

@@ -56,6 +56,10 @@ impl LocalLlmClient {
     /// * `model_path` - GGUF 模型文件路径
     /// * `context_size` - 上下文窗口大小（默认 4096）
     /// * `n_threads` - 推理线程数（默认使用 CPU 核心数）
+    ///
+    /// # Errors
+    ///
+    /// 模型文件不存在，或全局推理通道锁中毒时返回错误。
     pub fn new(
         model_path: &str,
         context_size: Option<usize>,
@@ -250,6 +254,10 @@ impl LocalLlmClient {
     }
 
     /// 提取简历信息
+    ///
+    /// # Errors
+    ///
+    /// 本地推理失败，或响应无法解析为简历结构时返回错误。
     pub async fn extract_resume_info(
         &self,
         document_text: &str,
@@ -280,6 +288,10 @@ impl LocalLlmClient {
     }
 
     /// 提取诗人档案信息
+    ///
+    /// # Errors
+    ///
+    /// 本地推理失败，或响应无法解析为诗人档案时返回错误。
     pub async fn extract_poetry_profile(
         &self,
         document_text: &str,
@@ -311,6 +323,10 @@ impl LocalLlmClient {
     }
 
     /// 质量评分
+    ///
+    /// # Errors
+    ///
+    /// 本地推理失败，或响应无法解析为质量评分时返回错误。
     pub async fn score_quality(
         &self,
         extracted_info: &super::deepseek_client::ExtractedResumeInfo,

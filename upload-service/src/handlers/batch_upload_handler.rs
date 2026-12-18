@@ -53,6 +53,10 @@ pub struct ProgressUpdate {
 // ==================== 批量上传（普通POST）====================
 
 /// 批量上传简历（无实时进度）
+///
+/// # Errors
+///
+/// multipart 读取失败、未收到文件，或文件数超过批量上限时返回请求错误；创建批量会话失败时返回对应错误。
 pub async fn batch_upload_resumes(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -223,6 +227,10 @@ pub async fn batch_upload_resumes(
 // ==================== 批量上传（SSE实时进度）====================
 
 /// 批量上传简历（带实时进度推送）
+///
+/// # Errors
+///
+/// 本函数返回 SSE 流。事件无法编码为 SSE 时，流中的对应项为 `Err`。
 pub async fn batch_upload_with_progress(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

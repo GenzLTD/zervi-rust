@@ -21,6 +21,10 @@ impl UserService {
     ///   2. phone 不得已被其它 sub 占用，否则返回 409（不再折成 500）。
     /// - 通过校验才插入一条默认行（status=active / password_hash 空串代表「未设置」），再返回。
     /// - 绝不触碰 adirp_auth。
+    ///
+    /// # Errors
+    ///
+    /// 查询失败时返回数据库错误；role 不受支持时返回请求错误；phone 已被其它账号占用时返回冲突。
     pub async fn get_profile(
         db: &DatabaseConnection,
         user_id: String,
@@ -84,6 +88,10 @@ impl UserService {
     }
 
     /// 更新用户资料
+    ///
+    /// # Errors
+    ///
+    /// 用户不存在时返回未找到；查询或更新失败时返回数据库错误。
     pub async fn update_profile(
         db: &DatabaseConnection,
         user_id: String,
@@ -128,6 +136,10 @@ impl UserService {
     }
 
     /// 上传头像
+    ///
+    /// # Errors
+    ///
+    /// 用户不存在时返回未找到；查询或更新失败时返回数据库错误。
     pub async fn upload_avatar(
         db: &DatabaseConnection,
         user_id: String,
@@ -160,6 +172,10 @@ impl UserService {
     }
 
     /// 修改密码
+    ///
+    /// # Errors
+    ///
+    /// 用户不存在时返回未找到；原密码错误时返回请求错误；哈希校验或更新失败时返回对应错误。
     pub async fn change_password(
         db: &DatabaseConnection,
         user_id: String,

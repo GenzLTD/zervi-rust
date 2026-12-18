@@ -25,6 +25,11 @@ pub struct Store {
 }
 
 impl Store {
+    /// 加载种子职位并创建内存存储。
+    ///
+    /// # Errors
+    ///
+    /// 种子职位文件无法读取或 JSON 无法解析时返回错误。
     pub async fn new() -> Result<Self> {
         let jobs = load_seed_jobs()?;
         Ok(Self {
@@ -87,6 +92,11 @@ impl Store {
             .collect()
     }
 
+    /// 为指定简历按职位 ID 创建投递记录。
+    ///
+    /// # Errors
+    ///
+    /// 任一 `job_id` 不在种子职位中时返回错误。
     pub async fn create_applications(
         &self,
         resume_id: &str,
@@ -141,6 +151,11 @@ impl Store {
         items
     }
 
+    /// 更新投递的反馈状态。
+    ///
+    /// # Errors
+    ///
+    /// `application_id` 不存在时返回错误。
     pub async fn set_feedback(
         &self,
         application_id: &str,
@@ -156,6 +171,11 @@ impl Store {
         Ok(app.clone())
     }
 
+    /// 记录用户对投递的决定。
+    ///
+    /// # Errors
+    ///
+    /// `application_id` 不存在，或 `action` 不是 `interview` / `skip` 时返回错误。
     pub async fn set_decision(
         &self,
         application_id: &str,

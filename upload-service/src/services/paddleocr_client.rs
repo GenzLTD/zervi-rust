@@ -35,6 +35,10 @@ impl PaddleOcrClient {
     }
 
     /// OCR识别（支持PDF和图片）
+    ///
+    /// # Errors
+    ///
+    /// OCR 请求失败、响应无法解析、服务返回失败，或响应缺少数据时返回内部错误。
     #[allow(dead_code)]
     pub async fn ocr_document(&self, file_data: &[u8], file_name: &str) -> Result<String> {
         tracing::info!(
@@ -94,6 +98,10 @@ impl PaddleOcrClient {
 
     /// 快速OCR识别（仅提取关键信息用于分类，不完整OCR）
     /// 策略：只提取前N个字符或前几页，用于快速判断文档类型
+    ///
+    /// # Errors
+    ///
+    /// 快速 OCR 请求失败、响应无法解析、服务返回失败，或响应缺少数据时返回内部错误。
     pub async fn quick_ocr_for_classification(
         &self,
         file_data: &[u8],
@@ -158,6 +166,10 @@ impl PaddleOcrClient {
     }
 
     /// 健康检查
+    ///
+    /// # Errors
+    ///
+    /// 健康检查请求失败时返回内部错误。
     #[allow(dead_code)]
     pub async fn health_check(&self) -> Result<bool> {
         let response = self

@@ -22,6 +22,10 @@
 use serde::Deserialize;
 
 /// 把 `null` 反序列化为 `T::default()`；非 null 时正常解析。
+///
+/// # Errors
+///
+/// 底层反序列化失败时返回反序列化器错误。JSON `null` 本身不报错。
 pub fn null_to_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -63,8 +67,8 @@ mod tests {
 
     #[test]
     fn real_values_pass_through() {
-        let s: Sample =
-            serde_json::from_str(r#"{"text": "ok", "score": 42, "items": ["a"]}"#).unwrap();
+        let s: Sample = serde_json::from_str(r#"{"text": "ok", "score": 42, "items": ["a"]}"#)
+            .expect("fixture JSON should deserialize");
         assert_eq!(s.text, "ok");
         assert_eq!(s.score, 42);
         assert_eq!(s.items, vec!["a".to_string()]);

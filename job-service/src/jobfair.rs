@@ -149,6 +149,10 @@ fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> Seeking
 }
 
 /// 求职会话未开启且不在兼容放行范围时拒绝。静默期即使同意还在，也不进入读简历的匹配。
+///
+/// # Errors
+///
+/// 求职会话未开启且不在兼容放行范围时返回 403；查询会话状态失败时返回 500。
 pub(crate) async fn require_seeking_session(
     state: &AppState,
     user_id: &str,
@@ -449,6 +453,11 @@ pub async fn recommend_in_session(state: &AppState, user_id: &str, limit: i64) -
     .into_response()
 }
 
+/// 确保招聘会相关表存在，并在开关打开时写入演示数据。
+///
+/// # Errors
+///
+/// 执行 schema SQL 或写入演示数据失败时返回 [`sea_orm::DbErr`]。
 pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
     for stmt in SCHEMA_SQL.split(';') {
         let sql = stmt
@@ -2269,7 +2278,7 @@ mod tests {
         assert_eq!(record["session_label"], record["sessionLabel"]);
         assert!(record["session_label"]
             .as_str()
-            .unwrap()
+            .expect("session_label should be a string")
             .contains("2026-12-20"));
         assert_eq!(record["submitted_at"], record["submittedAt"]);
         assert_eq!(record["session_id"], "s-1");
@@ -2292,7 +2301,7 @@ mod tests {
             "workExperiences": [{"company": "南粤", "bank_card_no": "6222000000000000"}],
             "summary": "三年前端",
         });
-        let cleaned = normalize_doc(&doc).unwrap();
+        let cleaned = normalize_doc(&doc).expect("resume document should normalize");
         let text = cleaned.to_string();
         assert!(!text.contains("440301199912310000"), "{text}");
         assert!(!text.contains("6222000000000000"), "{text}");
@@ -2309,8 +2318,13 @@ mod tests {
             "summary": "三年前端，做过多端组件",
             "workExperiences": [{"company": "南粤"}],
         }))
-        .unwrap();
-        assert!(scored["score"].as_i64().unwrap() >= 60);
+        .expect("filled resume document should score");
+        assert!(
+            scored["score"]
+                .as_i64()
+                .expect("score_doc should return an integer score")
+                >= 60
+        );
     }
 
     #[test]

@@ -108,6 +108,10 @@ impl MemoryLayer {
     }
 
     /// 检索记忆。`Err` = 跳过原因（未启用 / 超时 / 调用失败 / 子进程已死）。
+    ///
+    /// # Errors
+    ///
+    /// 记忆层未启用、子进程已退出，或 MCP 检索失败时返回跳过原因字符串。
     pub async fn recall(
         &self,
         query: &str,
@@ -130,6 +134,10 @@ impl MemoryLayer {
     }
 
     /// 写入一条记忆。`Err` = 跳过原因。
+    ///
+    /// # Errors
+    ///
+    /// 记忆层未启用、子进程已退出，或 MCP 写入失败时返回跳过原因字符串。
     pub async fn remember(
         &self,
         content: &str,
@@ -173,13 +181,16 @@ mod tests {
         let layer = MemoryLayer::disabled("MCP_ENABLED=false（测试）");
         assert!(!layer.is_enabled());
 
-        let err = layer.recall("任意查询", None, 5, None).await.unwrap_err();
+        let err = layer
+            .recall("任意查询", None, 5, None)
+            .await
+            .expect_err("disabled memory layer recall should fail");
         assert!(err.contains("MCP_ENABLED=false"), "实际原因: {err}");
 
         let err = layer
             .remember("内容", Some("episodic"), None, None, None)
             .await
-            .unwrap_err();
+            .expect_err("disabled memory layer remember should fail");
         assert!(err.contains("MCP_ENABLED=false"), "实际原因: {err}");
     }
 
@@ -193,7 +204,8 @@ mod tests {
         std::env::set_var("MCP_MODULE", "cortex_mcp.server");
         std::env::set_var("MCP_CONNECT_TIMEOUT_MS", "3000");
 
-        let config = crate::config::Config::from_env().expect("test config");
+        let config =
+            crate::config::Config::from_env().expect("test Config::from_env should succeed");
         let started = std::time::Instant::now();
         let layer = MemoryLayer::from_config(&config).await;
 
@@ -203,7 +215,10 @@ mod tests {
         std::env::remove_var("MCP_CONNECT_TIMEOUT_MS");
 
         assert!(!layer.is_enabled());
-        let err = layer.recall("q", None, 5, None).await.unwrap_err();
+        let err = layer
+            .recall("q", None, 5, None)
+            .await
+            .expect_err("degraded memory layer recall should fail");
         assert!(err.contains("记忆层启动失败"), "实际原因: {err}");
         // 子进程都拉不起来时必须**快速失败**，不能卡满 connect timeout
         assert!(

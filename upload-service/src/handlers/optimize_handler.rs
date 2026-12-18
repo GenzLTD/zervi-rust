@@ -47,6 +47,10 @@ pub struct GenerateWordRequest {
 }
 
 /// ATS分析
+///
+/// # Errors
+///
+/// HTTP 客户端创建失败时返回内部错误；ATS 分析或结果序列化失败时返回请求错误。
 pub async fn analyze_ats(
     State(state): State<AppState>,
     Extension(_claims): Extension<Claims>,
@@ -77,6 +81,10 @@ pub async fn analyze_ats(
 }
 
 /// 智能优化
+///
+/// # Errors
+///
+/// HTTP 客户端创建失败时返回内部错误；优化或结果序列化失败时返回请求错误。
 pub async fn optimize_resume(
     State(state): State<AppState>,
     Extension(_claims): Extension<Claims>,
@@ -124,6 +132,10 @@ pub async fn optimize_resume(
 }
 
 /// 生成优化后的Word文档
+///
+/// # Errors
+///
+/// 优化数据或 ATS 数据无法反序列化，或 Word 文档生成失败时返回请求错误。
 pub async fn generate_optimized_word(
     State(_state): State<AppState>,
     Extension(_claims): Extension<Claims>,
@@ -170,6 +182,10 @@ pub async fn generate_optimized_word(
 }
 
 /// 生成ATS分析报告Word
+///
+/// # Errors
+///
+/// ATS 数据无法反序列化，或报告文档生成失败时返回请求错误。
 pub async fn generate_ats_report_word(
     State(_state): State<AppState>,
     Extension(_claims): Extension<Claims>,

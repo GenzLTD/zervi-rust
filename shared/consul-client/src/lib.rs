@@ -378,7 +378,10 @@ mod tests {
     #[ignore] // 需要Consul运行
     async fn test_service_discovery() {
         let discovery = ServiceDiscovery::new();
-        let services = discovery.list_services().await.unwrap();
+        let services = discovery
+            .list_services()
+            .await
+            .expect("Consul service listing should succeed");
         println!("Found services: {:?}", services);
     }
 }

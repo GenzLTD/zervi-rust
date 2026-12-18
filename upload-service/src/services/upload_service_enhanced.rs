@@ -21,6 +21,10 @@ use super::UploadService;
 
 impl UploadService {
     /// 批量上传并处理
+    ///
+    /// # Errors
+    ///
+    /// 当前实现把单文件失败记入结果列表，整体返回 `Ok`。签名保留 `Result` 以便调用方统一处理。
     pub async fn batch_upload_with_processing(
         db: &DatabaseConnection,
         storage: &LocalStorage,
@@ -177,6 +181,10 @@ impl UploadService {
     }
     
     /// 获取解析结果
+    ///
+    /// # Errors
+    ///
+    /// 文件或解析结果不存在时返回未找到；不属于当前用户时返回禁止。
     pub async fn get_parsed_result(
         db: &DatabaseConnection,
         upload_id: &str,
@@ -210,6 +218,10 @@ impl UploadService {
     }
     
     /// 获取简历提取信息
+    ///
+    /// # Errors
+    ///
+    /// 文件或简历信息不存在时返回未找到；不属于当前用户时返回禁止。
     pub async fn get_resume_info(
         db: &DatabaseConnection,
         upload_id: &str,
@@ -285,6 +297,10 @@ pub struct UploadService;
 
 impl UploadService {
     /// 单文件上传
+    ///
+    /// # Errors
+    ///
+    /// 文件类型或大小不合法时返回请求错误；存储写入、URL 生成或数据库插入失败时返回内部错误。
     pub async fn upload_file(
         db: &DatabaseConnection,
         storage: &LocalStorage,
@@ -370,6 +386,10 @@ impl UploadService {
     }
     
     /// 获取用户的上传列表
+    ///
+    /// # Errors
+    ///
+    /// 查询上传记录失败时返回数据库错误。
     pub async fn list_user_uploads(
         db: &DatabaseConnection,
         storage: &LocalStorage,
@@ -402,6 +422,10 @@ impl UploadService {
     }
     
     /// 获取上传详情
+    ///
+    /// # Errors
+    ///
+    /// 文件不存在时返回未找到；不属于当前用户时返回禁止；查询失败时返回数据库错误。
     pub async fn get_upload_detail(
         db: &DatabaseConnection,
         storage: &LocalStorage,
@@ -438,6 +462,10 @@ impl UploadService {
     }
     
     /// 删除文件
+    ///
+    /// # Errors
+    ///
+    /// 文件不存在时返回未找到；不属于当前用户时返回禁止；存储或数据库删除失败时返回错误。
     pub async fn delete_file(
         db: &DatabaseConnection,
         storage: &LocalStorage,

@@ -153,7 +153,8 @@ mod tests {
 
     #[test]
     fn test_generate_token() {
-        let token = generate_service_token("upload-service", "pyresparser", "test-secret").unwrap();
+        let token = generate_service_token("upload-service", "pyresparser", "test-secret")
+            .expect("service token generation should succeed");
         assert!(!token.is_empty());
         println!("Generated token: {}", token);
     }
@@ -161,8 +162,10 @@ mod tests {
     #[test]
     fn test_verify_token() {
         let secret = "test-secret";
-        let token = generate_service_token("upload-service", "pyresparser", secret).unwrap();
-        let claims = verify_service_token(&token, secret, "pyresparser").unwrap();
+        let token = generate_service_token("upload-service", "pyresparser", secret)
+            .expect("service token generation should succeed");
+        let claims = verify_service_token(&token, secret, "pyresparser")
+            .expect("service token should verify");
 
         assert_eq!(claims.service_id, "upload-service");
         assert_eq!(claims.target, "pyresparser");

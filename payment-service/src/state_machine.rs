@@ -343,7 +343,7 @@ mod tests {
         tx: &TransactionInfo,
         r: Option<&RenewalInfo>,
     ) -> StateTransition {
-        transition(t, sub, tx, r).unwrap()
+        transition(t, sub, tx, r).expect("state transition fixture should succeed")
     }
 
     #[test]

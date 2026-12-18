@@ -47,6 +47,11 @@ pub struct PyresparserMeta {
 }
 
 impl PyresparserClient {
+    /// 创建 pyresparser HTTP 客户端。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败时返回内部错误。
     pub fn new(base_url: String) -> Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10)) // 10秒超时
@@ -59,6 +64,10 @@ impl PyresparserClient {
     }
 
     /// 解析简历（文件上传）
+    ///
+    /// # Errors
+    ///
+    /// 请求失败、服务返回非成功状态，或响应无法解析时返回内部错误。
     #[allow(dead_code)]
     pub async fn parse_file(
         &self,
@@ -104,6 +113,10 @@ impl PyresparserClient {
     }
 
     /// 解析简历（文本）
+    ///
+    /// # Errors
+    ///
+    /// 请求失败或响应无法解析时返回内部错误。
     #[allow(dead_code)]
     pub async fn parse_text(&self, text: &str) -> Result<PyresparserResponse> {
         tracing::info!("📝 调用pyresparser解析文本，长度: {}", text.len());
@@ -137,6 +150,10 @@ impl PyresparserClient {
     }
 
     /// 健康检查
+    ///
+    /// # Errors
+    ///
+    /// 当前实现把请求失败映射为 `Ok(false)`，不返回 `Err`。
     #[allow(dead_code)]
     pub async fn health_check(&self) -> Result<bool> {
         match self

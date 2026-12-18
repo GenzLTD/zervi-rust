@@ -413,8 +413,8 @@ mod tests {
     fn qcc_plaintext_blocked_only_overseas() {
         assert!(qcc_disabled_reason("https://agent.qcc.com/mcp", true).is_none());
         assert!(qcc_disabled_reason("http://1.14.202.161:8998/mcp", false).is_none());
-        let reason =
-            qcc_disabled_reason("http://1.14.202.161:8998/mcp/", true).expect("plaintext overseas");
+        let reason = qcc_disabled_reason("http://1.14.202.161:8998/mcp/", true)
+            .expect("overseas plaintext QCC URL should be disabled");
         assert!(reason.contains("plaintext HTTP"));
         assert!(reason.contains("http://1.14.202.161:8998/mcp"));
     }

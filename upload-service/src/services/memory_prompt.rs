@@ -55,6 +55,10 @@ fn email_re() -> Result<&'static Regex, anyhow::Error> {
 /// 手机号规则从中间切掉一段后留下残片。只清这三类——**姓名、公司、学校
 /// 不用正则硬猜**（中文姓名几乎无法无歧义匹配，猜错会把正文也改坏），
 /// 改由 prompt 里的禁令兜住，残余风险已记入 `AB注入阶段-2026-10-17.md`。
+///
+/// # Errors
+///
+/// 证件号、手机号或邮箱脱敏正则无法编译时返回错误。
 pub fn redact(text: &str) -> Result<String, anyhow::Error> {
     let s = id_card_re()?.replace_all(text, "[已脱敏:证件号]");
     let s = phone_re()?.replace_all(&s, "[已脱敏:手机号]");
@@ -99,6 +103,10 @@ pub fn hit_id(hit: &MemoryHit) -> Option<String> {
 /// 准备注入行，**同时**返回这些行的来源 id（顺序与行一一对应）。
 ///
 /// 每行都做：脱敏 → 折成单行（参考段自己的换行会打乱结构）→ 按字符截断。
+///
+/// # Errors
+///
+/// 脱敏正则无法编译时返回错误。
 pub fn prepare(
     hits: &[MemoryHit],
     max_hits: usize,
@@ -139,7 +147,7 @@ pub fn prepare(
 #[cfg(test)]
 pub fn prepare_lines(hits: &[MemoryHit], max_hits: usize, max_chars: usize) -> Vec<String> {
     prepare(hits, max_hits, max_chars)
-        .expect("memory prompt prepare")
+        .expect("memory prompt prepare should succeed")
         .0
 }
 
@@ -179,7 +187,7 @@ mod tests {
     #[test]
     fn redacts_phone_email_and_id() {
         let raw = "张三 13812345678 zhangsan@example.com 身份证 44030119900101123X";
-        let out = redact(raw).expect("redact");
+        let out = redact(raw).expect("redact should succeed");
         assert!(!out.contains("13812345678"), "手机号未脱敏: {out}");
         assert!(!out.contains("zhangsan@example.com"), "邮箱未脱敏: {out}");
         assert!(!out.contains("44030119900101123X"), "证件号未脱敏: {out}");
@@ -191,7 +199,7 @@ mod tests {
     #[test]
     fn redaction_keeps_ordinary_numbers() {
         let raw = "2018-09 至 2022-06，整体质量 75/100，教育 1 项、工作 3 项，社保 12345";
-        assert_eq!(redact(raw).expect("redact"), raw);
+        assert_eq!(redact(raw).expect("redact should succeed"), raw);
     }
 
     #[test]
@@ -250,7 +258,7 @@ mod tests {
             json!({"id": "m-3", "content": "   "}), // 空白 ⇒ 整条跳过
             json!({"id": "m-4", "content": "丙"}),
         ];
-        let (lines, ids) = prepare(&hits, 5, 300).expect("prepare");
+        let (lines, ids) = prepare(&hits, 5, 300).expect("memory prompt prepare should succeed");
         assert_eq!(lines.len(), 3);
         assert_eq!(
             ids,
@@ -265,14 +273,15 @@ mod tests {
         let hits: Vec<_> = (1..=5)
             .map(|i| json!({"id": format!("m-{i}"), "content": format!("第{i}条")}))
             .collect();
-        let (lines, ids) = prepare(&hits, 2, 300).expect("prepare");
+        let (lines, ids) = prepare(&hits, 2, 300).expect("memory prompt prepare should succeed");
         assert_eq!(lines.len(), 2);
         assert_eq!(ids, vec!["m-1".to_string(), "m-2".to_string()]);
     }
 
     #[test]
     fn block_carries_isolation_rules() {
-        let block = render_block(&["技能：Rust、SQL".to_string()]).unwrap();
+        let block = render_block(&["技能：Rust、SQL".to_string()])
+            .expect("non-empty memory lines should render a block");
         assert!(block.contains("【历史处理记录 · 仅供参考】"));
         assert!(block.contains("【历史处理记录 · 结束】"));
         assert!(block.contains("严禁把本段出现的姓名"));
@@ -284,7 +293,8 @@ mod tests {
     #[test]
     fn dirty_hit_never_leaks_pii() {
         let hit = json!({"content": "上传简历「李四.pdf」：电话 13900001111，邮箱 lisi@a.com，技能：Rust"});
-        let block = render_block(&prepare_lines(&[hit], 5, 300)).unwrap();
+        let block = render_block(&prepare_lines(&[hit], 5, 300))
+            .expect("non-empty memory lines should render a block");
         assert!(!block.contains("13900001111"));
         assert!(!block.contains("lisi@a.com"));
         assert!(block.contains("Rust"));
