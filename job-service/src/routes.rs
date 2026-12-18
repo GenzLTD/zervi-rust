@@ -916,7 +916,7 @@ async fn jd_deep_match(
         } else {
             body.resident_district.trim().to_string()
         },
-        initial = initial.to_string(),
+        initial = initial,
     );
     let Some(raw) = common::looma::call_llm(&state.settings, &prompt, 0.2).await else {
         return fail(

@@ -1325,11 +1325,7 @@ async fn insert_resume(
     doc_status: &str,
     content_fp: Option<&str>,
 ) -> Result<(String, String), Response> {
-    let owner = if principal.guest {
-        principal.user_id.clone()
-    } else {
-        principal.user_id.clone()
-    };
+    let owner = principal.user_id.clone();
     let mut meta = json!({
         "markdown": markdown,
         "user_id": owner,
