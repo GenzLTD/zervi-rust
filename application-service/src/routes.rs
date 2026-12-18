@@ -77,10 +77,10 @@ async fn create_application(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(r) = require_consent(&state, &principal, "application_submit").await {
-        return r;
+        return *r;
     }
     if (body.resume_id.trim().is_empty() && body.resume_external_id.trim().is_empty())
         || body.job_id.trim().is_empty()
@@ -198,7 +198,7 @@ async fn list_applications(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let mut finder = applications::Entity::find()
         .filter(applications::Column::SeekerUserId.eq(principal.user_id));
@@ -222,7 +222,7 @@ async fn get_application(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match owned(&state, &application_id, &principal.user_id).await {
         Some(row) => Json(json!({ "application": app_json(&row) })).into_response(),
@@ -237,7 +237,7 @@ async fn delete_application(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(row) = owned(&state, &application_id, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "投递不存在");
@@ -263,7 +263,7 @@ async fn application_report(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(app) = owned(&state, &application_id, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "投递不存在");
@@ -319,7 +319,7 @@ async fn job_applications(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if !job_owned_by(&state, &job_id, &principal.user_id).await
         && !matches!(principal.role.as_str(), "admin" | "hr" | "enterprise")

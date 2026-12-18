@@ -20,8 +20,8 @@
 # 本次刻意不纳入的门禁（避免引入「出生即长期红」的假门禁）：
 #   - `cargo fmt --all --check`：现有代码非 fmt-clean。根目录 rustfmt.toml 已按征求意见稿
 #     把 max_width 钉在 100；全仓格式化留到后续独立 PR。
-#   - `cargo clippy -- -D warnings`：仍有既有 lint（large Err、MutexGuard across await 等）。
-#     本轮开始跑 clippy，但不把 warning 升为失败。
+#   - `cargo clippy -- -D warnings`：api-gateway / resume-service / job-service 已清干净，
+#     这三份 clippy 把门禁升为失败。
 name: CI
 
 on:
@@ -56,7 +56,7 @@ jobs:
         run: cargo check -p api-gateway --locked
 
       - name: cargo clippy -p api-gateway --locked
-        run: cargo clippy -p api-gateway --locked --all-targets
+        run: cargo clippy -p api-gateway --locked --all-targets -- -D warnings
 
       - name: cargo test -p api-gateway --locked
         run: cargo test -p api-gateway --locked
@@ -82,7 +82,7 @@ jobs:
         run: cargo check -p resume-service --locked
 
       - name: cargo clippy -p resume-service --locked
-        run: cargo clippy -p resume-service --locked --all-targets
+        run: cargo clippy -p resume-service --locked --all-targets -- -D warnings
 
   job-service:
     name: job-service (check + test)
@@ -102,7 +102,7 @@ jobs:
         run: cargo check -p job-service --locked
 
       - name: cargo clippy -p job-service --locked
-        run: cargo clippy -p job-service --locked --all-targets
+        run: cargo clippy -p job-service --locked --all-targets -- -D warnings
 
       - name: cargo test -p job-service --locked
         run: cargo test -p job-service --locked

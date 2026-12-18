@@ -43,7 +43,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn required(state: &AppState, headers: &HeaderMap) -> Result<Principal, Response> {
+async fn required(state: &AppState, headers: &HeaderMap) -> Result<Principal, Box<Response>> {
     resolve_principal(state, headers, AuthMode::Required).await
 }
 
@@ -62,7 +62,7 @@ async fn create_enterprise(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.name.trim().is_empty() {
         return fail(
@@ -132,7 +132,7 @@ async fn join_enterprise(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.enterprise_id.trim().is_empty() {
         return fail(
@@ -182,7 +182,7 @@ async fn join_enterprise(
 async fn profile(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match required(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(link) = membership(&state, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "不属于任何企业");
@@ -208,7 +208,7 @@ async fn profile(State(state): State<AppState>, headers: HeaderMap) -> Response 
 async fn list_candidates(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(link) = membership(&state, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "请先创建或加入企业");
@@ -229,7 +229,7 @@ async fn get_candidate(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(link) = membership(&state, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "请先创建或加入企业");
@@ -265,7 +265,7 @@ async fn add_candidate(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(link) = membership(&state, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "请先创建或加入企业");
@@ -319,7 +319,7 @@ async fn import_share(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let code = body.share_code.trim().to_uppercase();
     if code.is_empty() {
@@ -405,7 +405,7 @@ async fn contact_sales(
 ) -> Response {
     let principal = match required(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.company_name.trim().is_empty() || body.contact_email.trim().is_empty() {
         return fail(
@@ -448,7 +448,7 @@ async fn contact_sales(
     }
 }
 
-async fn supporter(state: &AppState, headers: &HeaderMap) -> Result<Principal, Response> {
+async fn supporter(state: &AppState, headers: &HeaderMap) -> Result<Principal, Box<Response>> {
     let principal = required(state, headers).await?;
     require_tier(&principal, "supporter")?;
     Ok(principal)

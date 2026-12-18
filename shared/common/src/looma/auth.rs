@@ -59,7 +59,7 @@ pub async fn resolve_principal(
     state: &AppState,
     headers: &HeaderMap,
     mode: AuthMode,
-) -> Result<Principal, Response> {
+) -> Result<Principal, Box<Response>> {
     resolve_principal_with(state, headers, mode, Provision::Auto).await
 }
 
@@ -72,28 +72,32 @@ pub async fn resolve_principal_with(
     headers: &HeaderMap,
     mode: AuthMode,
     provision: Provision,
-) -> Result<Principal, Response> {
+) -> Result<Principal, Box<Response>> {
     let token = bearer(headers);
     match (token, mode) {
-        (None, AuthMode::Required) => Err(fail(
+        (None, AuthMode::Required) => Err(Box::new(fail(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
             "Missing or invalid Authorization header",
-        )),
+        ))),
         (None, AuthMode::Optional) => Ok(guest()),
         (Some(token), mode) => match verify_token(&state.settings, &token) {
             Ok((source, claims)) => match load_user(state, source, &claims, provision).await {
                 Ok(Some(p)) => Ok(p),
-                Ok(None) if matches!(mode, AuthMode::Required) => Err(fail(
+                Ok(None) if matches!(mode, AuthMode::Required) => Err(Box::new(fail(
                     StatusCode::UNAUTHORIZED,
                     "unauthorized",
                     "user not found",
-                )),
+                ))),
                 Ok(None) => Ok(guest()),
                 Err(resp) => Err(resp),
             },
             Err(_) if matches!(mode, AuthMode::Optional) => Ok(guest()),
-            Err(message) => Err(fail(StatusCode::UNAUTHORIZED, "unauthorized", message)),
+            Err(message) => Err(Box::new(fail(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                message,
+            ))),
         },
     }
 }
@@ -183,18 +187,18 @@ async fn load_user(
     source: &str,
     claims: &Claims,
     provision: Provision,
-) -> Result<Option<Principal>, Response> {
+) -> Result<Option<Principal>, Box<Response>> {
     use crate::entities::users;
     if source == "looma" {
         let user = users::Entity::find_by_id(claims.sub.clone())
             .one(&state.db)
             .await
             .map_err(|e| {
-                fail(
+                Box::new(fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "server_error",
                     e.to_string(),
-                )
+                ))
             })?;
         if let Some(user) = user {
             return Ok(Some(principal_from_user(user)));
@@ -214,12 +218,12 @@ async fn load_user(
                 email = ?claims_email(claims),
                 "identity: looma 账号在 PG 无投影行，策略=NoAutoCreate，拒绝隐式建档（409 need_link）"
             );
-            return Err(need_link(
+            return Err(Box::new(need_link(
                 &claims.sub,
                 claims_email(claims).as_deref(),
                 "unlinked_login",
                 "该 looma 账号尚未在业务库建档；请先显式建档，再重试",
-            ));
+            )));
         }
 
         let email = claims_email(claims);
@@ -258,11 +262,11 @@ async fn load_user(
                     .one(&state.db)
                     .await
                     .map_err(|e| {
-                        fail(
+                        Box::new(fail(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "server_error",
                             e.to_string(),
-                        )
+                        ))
                     })?;
                 if let Some(user) = again {
                     return Ok(Some(principal_from_user(user)));
@@ -279,11 +283,11 @@ async fn load_user(
                         .one(&state.db)
                         .await
                         .map_err(|e| {
-                            fail(
+                            Box::new(fail(
                                 StatusCode::INTERNAL_SERVER_ERROR,
                                 "server_error",
                                 e.to_string(),
-                            )
+                            ))
                         })?;
                     if let Some(other) = by_email {
                         tracing::error!(
@@ -292,7 +296,7 @@ async fn load_user(
                             email_hash = ?other.email_hash,
                             "identity: 同一邮箱在业务库已属于另一个 id（身份漂移），拒绝 JIT 建档"
                         );
-                        return Err(fail(
+                        return Err(Box::new(fail(
                             StatusCode::CONFLICT,
                             "identity_conflict",
                             format!(
@@ -301,15 +305,15 @@ async fn load_user(
                                  scripts/local-dev-up/TEST-IDENTITY.md 名册），再重试。",
                                 claims.sub, other.id
                             ),
-                        ));
+                        )));
                     }
                 }
 
-                Err(fail(
+                Err(Box::new(fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "server_error",
                     format!("identity: looma 账号 JIT 建档失败：{e}"),
-                ))
+                )))
             }
         };
     }
@@ -319,11 +323,11 @@ async fn load_user(
         .one(&state.db)
         .await
         .map_err(|e| {
-            fail(
+            Box::new(fail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 e.to_string(),
-            )
+            ))
         })?;
     if let Some(user) = existing {
         return Ok(Some(principal_from_user(user)));
@@ -339,11 +343,11 @@ async fn load_user(
             .all(&state.db)
             .await
             .map_err(|e| {
-                fail(
+                Box::new(fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "server_error",
                     e.to_string(),
-                )
+                ))
             })?;
         match matches.len() {
             1 => {
@@ -352,11 +356,11 @@ async fn load_user(
                 let mut active: users::ActiveModel = user.into();
                 active.supabase_uid = Set(Some(claims.sub.clone()));
                 let saved = active.update(&state.db).await.map_err(|e| {
-                    fail(
+                    Box::new(fail(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "server_error",
                         e.to_string(),
-                    )
+                    ))
                 })?;
                 tracing::info!(
                     user_id = %user_id,
@@ -373,12 +377,12 @@ async fn load_user(
                     candidates = n,
                     "identity: email 命中多行 users，拒绝自动绑定"
                 );
-                return Err(need_link(
+                return Err(Box::new(need_link(
                     &claims.sub,
                     Some(&email),
                     "ambiguous_email",
                     "该邮箱在 users 表对应多个账号，需人工确认绑定关系后再重试",
-                ));
+                )));
             }
             _ => {}
         }
@@ -391,12 +395,12 @@ async fn load_user(
             email = ?email,
             "identity: 无绑定且无 email 命中，策略=NoAutoCreate，拒绝隐式建档（409 need_link）"
         );
-        return Err(need_link(
+        return Err(Box::new(need_link(
             &claims.sub,
             email.as_deref(),
             "unlinked_login",
             "该登录态尚未绑定任何账号；请先显式绑定或新建账号，再重试",
-        ));
+        )));
     }
 
     let id = uuid::Uuid::new_v4().to_string();
@@ -421,11 +425,11 @@ async fn load_user(
         updated_at: Set(Some(now)),
     };
     let user = created.insert(&state.db).await.map_err(|e| {
-        fail(
+        Box::new(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             e.to_string(),
-        )
+        ))
     })?;
     Ok(Some(principal_from_user(user)))
 }
@@ -471,7 +475,7 @@ fn principal_from_user(user: crate::entities::users::Model) -> Principal {
     }
 }
 
-pub fn require_tier(principal: &Principal, min_tier: &str) -> Result<(), Response> {
+pub fn require_tier(principal: &Principal, min_tier: &str) -> Result<(), Box<Response>> {
     let rank = |t: &str| match t {
         "guest" => -1,
         "free" => 0,
@@ -481,11 +485,11 @@ pub fn require_tier(principal: &Principal, min_tier: &str) -> Result<(), Respons
         _ => 0,
     };
     if rank(&principal.tier) < rank(min_tier) {
-        return Err(fail(
+        return Err(Box::new(fail(
             StatusCode::FORBIDDEN,
             "forbidden",
             format!("Requires tier '{min_tier}' or above"),
-        ));
+        )));
     }
     Ok(())
 }

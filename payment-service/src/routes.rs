@@ -257,7 +257,7 @@ async fn verify(
     // 让客户端先显式绑定/建档，绝不能把订阅记到新开的孤儿 user 上。
     let principal = match resolve_payer(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
 
     let (client, verifier) = match build_client() {
@@ -300,7 +300,7 @@ async fn restore(
     // 让客户端先显式绑定/建档，绝不能把订阅记到新开的孤儿 user 上。
     let principal = match resolve_payer(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
 
     let (client, verifier) = match build_client() {
@@ -633,7 +633,7 @@ async fn upsert_subscription(
 /// `users` 里既没有 `supabase_uid == sub` 的行、也没有能唯一命中的 email 时，
 /// 这里不会新开一行，而是返回 `409 need_link`（`{"error":"need_link","reason":…}`），
 /// 由客户端先做显式绑定/建档，再回来 verify。
-async fn resolve_payer(state: &AppState, headers: &HeaderMap) -> Result<Principal, Response> {
+async fn resolve_payer(state: &AppState, headers: &HeaderMap) -> Result<Principal, Box<Response>> {
     resolve_principal_with(state, headers, AuthMode::Required, Provision::NoAutoCreate).await
 }
 

@@ -84,7 +84,7 @@ struct AuthResponse {
 
 impl AuthResponse {
     /// 本地无独立 refresh 端点：`refresh_token` 直接复用同一 JWT（TTL 30 天）。
-    fn mint(user: &UserInfo) -> Result<Self, Response> {
+    fn mint(user: &UserInfo) -> Result<Self, Box<Response>> {
         let access_token = mint_token(user)?;
         Ok(Self {
             expires_in: TOKEN_TTL_SECS,
@@ -151,27 +151,31 @@ fn disabled() -> Response {
 }
 
 /// 本地 HS256 token 的 `sub`，与 `users.id` 相同。
-pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Response> {
+pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Box<Response>> {
     let Some(secret) = jwt_secret() else {
-        return Err(err(
+        return Err(Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             "JWT_SECRET 未配置",
-        ));
+        )));
     };
     let Some(raw) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
     else {
-        return Err(err(
+        return Err(Box::new(err(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
             "缺少 Authorization 头",
-        ));
+        )));
     };
     let token = raw.trim().strip_prefix("Bearer ").unwrap_or(raw).trim();
     if token.is_empty() {
-        return Err(err(StatusCode::UNAUTHORIZED, "unauthorized", "token 为空"));
+        return Err(Box::new(err(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "token 为空",
+        )));
     }
     let mut validation = Validation::new(Algorithm::HS256);
     validation.validate_aud = false;
@@ -182,11 +186,11 @@ pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Response> {
         &validation,
     ) {
         Ok(data) => Ok(data.claims.sub),
-        Err(e) => Err(err(
+        Err(e) => Err(Box::new(err(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
             format!("token 无效或已过期：{e}"),
-        )),
+        ))),
     }
 }
 
@@ -207,13 +211,13 @@ fn email_hash(email: &str) -> String {
 }
 
 /// 与 `looma::auth::resolve_principal` 同一把钥匙、同一个 issuer ⇒ 服务端可直接认。
-fn mint_token(user: &UserInfo) -> Result<String, Response> {
+fn mint_token(user: &UserInfo) -> Result<String, Box<Response>> {
     let secret = jwt_secret().ok_or_else(|| {
-        err(
+        Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             "JWT_SECRET 未配置，无法签发 token",
-        )
+        ))
     })?;
     let now = Utc::now().timestamp();
     let claims = LoomaClaims {
@@ -232,21 +236,21 @@ fn mint_token(user: &UserInfo) -> Result<String, Response> {
         &EncodingKey::from_secret(secret.as_bytes()),
     )
     .map_err(|e| {
-        err(
+        Box::new(err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             format!("token 签发失败：{e}"),
-        )
+        ))
     })
 }
 
-pub(crate) fn db_or_503(state: &AppState) -> Result<PgPool, Response> {
+pub(crate) fn db_or_503(state: &AppState) -> Result<PgPool, Box<Response>> {
     state.db.clone().ok_or_else(|| {
-        err(
+        Box::new(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "db_unavailable",
             "DATABASE_URL 未配置，本地账号体系不可用",
-        )
+        ))
     })
 }
 
@@ -343,7 +347,7 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     let email = normalize_email(&req.email);
@@ -439,7 +443,7 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
     info!("🆕 [dev-auth] 注册成功：{} ({})", user.email, user.id);
     match AuthResponse::mint(&user) {
         Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
-        Err(resp) => resp,
+        Err(resp) => *resp,
     }
 }
 
@@ -450,7 +454,7 @@ pub async fn login(State(state): State<AppState>, Json(req): Json<LoginRequest>)
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let email = normalize_email(&req.email);
 
@@ -510,7 +514,7 @@ pub async fn login(State(state): State<AppState>, Json(req): Json<LoginRequest>)
     info!("✅ [dev-auth] 登录成功：{} ({})", user.email, user.id);
     match AuthResponse::mint(&user) {
         Ok(resp) => Json(resp).into_response(),
-        Err(resp) => resp,
+        Err(resp) => *resp,
     }
 }
 
@@ -537,7 +541,7 @@ pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let code = req.code.trim();
     if code.is_empty() {
@@ -608,7 +612,7 @@ pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest
     );
     match AuthResponse::mint(&user) {
         Ok(resp) => Json(resp).into_response(),
-        Err(resp) => resp,
+        Err(resp) => *resp,
     }
 }
 
@@ -729,11 +733,11 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let sub = match bearer_sub(&headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     match find_by_id(&db, &sub).await {

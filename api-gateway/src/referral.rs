@@ -49,11 +49,11 @@ pub async fn create(State(state): State<AppState>, req: Request) -> Response {
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let user_id = match bearer_sub(&parts.headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     let existing = sqlx::query(
@@ -137,7 +137,7 @@ pub async fn profile_view(
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     let share = sqlx::query(

@@ -30,11 +30,11 @@ pub async fn status(State(state): State<AppState>, req: Request) -> Response {
     let headers = req.headers().clone();
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let user_id = match bearer_sub(&headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     match status_map(&db, &user_id).await {
         Ok(map) => Json(json!({
@@ -69,11 +69,11 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let user_id = match bearer_sub(&parts.headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     let purpose = if scope == "application_submit" {

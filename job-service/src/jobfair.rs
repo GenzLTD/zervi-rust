@@ -152,25 +152,35 @@ fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> Seeking
 pub(crate) async fn require_seeking_session(
     state: &AppState,
     user_id: &str,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     let (status, fresh) = match seeking_state(state, user_id).await {
         Ok(v) => v,
-        Err(e) => return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)),
+        Err(e) => {
+            return Err(Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e,
+            )));
+        }
     };
     match seeking_decision(status.as_deref(), fresh, seeking_enforcement_enabled()) {
         SeekingDecision::Allow => {
             if status.as_deref() == Some("active") {
                 if let Err(e) = touch_seeking(state, user_id).await {
-                    return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e));
+                    return Err(Box::new(fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        e,
+                    )));
                 }
             }
             Ok(())
         }
-        SeekingDecision::Reject => Err(fail(
+        SeekingDecision::Reject => Err(Box::new(fail(
             StatusCode::FORBIDDEN,
             "seeking_inactive",
             "求职会话未开启。打开匹配后才会处理简历，静默期不会读取简历。",
-        )),
+        ))),
     }
 }
 
@@ -240,10 +250,10 @@ async fn write_seeking(state: &AppState, user_id: &str, active: bool) -> Result<
 pub async fn start_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
-        return r;
+        return *r;
     }
     if let Err(e) = write_seeking(&state, &principal.user_id, true).await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
@@ -254,7 +264,7 @@ pub async fn start_seeking(State(state): State<AppState>, headers: HeaderMap) ->
 pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(e) = write_seeking(&state, &principal.user_id, false).await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
@@ -265,7 +275,7 @@ pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> 
 pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match seeking_is_active(&state, &principal.user_id).await {
         Ok(active) => Json(json!({
@@ -411,7 +421,7 @@ async fn collect_session_signals(state: &AppState, user_id: &str) -> Result<Stri
 /// 会话内推荐。只读动作记录和 JD，不写投递，不发面试，不读简历。
 pub async fn recommend_in_session(state: &AppState, user_id: &str, limit: i64) -> Response {
     if let Err(r) = require_seeking_session(state, user_id).await {
-        return r;
+        return *r;
     }
     let signal = match collect_session_signals(state, user_id).await {
         Ok(s) => s,
@@ -561,7 +571,7 @@ pub(crate) async fn list_companies(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let keyword = {
         let explicit = q.q.trim().to_lowercase();
@@ -1039,7 +1049,7 @@ pub(crate) async fn list_jobs(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match build_jobs_payload(&state, &principal, &q, None).await {
         Ok(payload) => Json(payload).into_response(),
@@ -1071,7 +1081,7 @@ pub async fn company_jobs(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let row = match query_one(
         &state,
@@ -1132,7 +1142,7 @@ pub(crate) async fn toggle_favorite(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let fav_type = body.fav_type.trim();
     let target_id = body.target_id.trim();
@@ -1217,7 +1227,7 @@ pub(crate) async fn list_favorites(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let fav_type = q.fav_type.trim();
     if !fav_type.is_empty() && fav_type != "job" && fav_type != "company" {
@@ -1376,7 +1386,7 @@ pub(crate) async fn book_appointment(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(role) = normalize_role(&body.role) else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "参会人员类别不合法");
@@ -1555,7 +1565,7 @@ pub(crate) async fn book_appointment(
 pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let rows = match query_all(
         &state,
@@ -1598,7 +1608,7 @@ pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) 
 pub async fn get_online_resume(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match query_one(
         &state,
@@ -1642,7 +1652,7 @@ pub(crate) async fn put_online_resume(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(doc) = normalize_doc(&body.doc) else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "doc 需要是对象");
@@ -1703,7 +1713,7 @@ pub(crate) async fn score_resume(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let row = match query_one(
         &state,
@@ -1762,7 +1772,7 @@ pub(crate) async fn submit_feedback(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let content = body.content.trim();
     if content.is_empty() {
@@ -1810,7 +1820,7 @@ pub(crate) async fn list_service_records(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let kind = q.r#type.trim();
     if !kind.is_empty() && !matches!(kind, "match" | "score" | "improve" | "appointment") {
@@ -1863,7 +1873,7 @@ pub(crate) async fn list_service_records(
 async fn gated(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<common::looma::Principal, Response> {
+) -> Result<common::looma::Principal, Box<Response>> {
     let principal = resolve_principal(state, headers, AuthMode::Required).await?;
     require_consent(state, &principal, "jobseeker_core").await?;
     Ok(principal)

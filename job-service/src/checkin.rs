@@ -54,11 +54,11 @@ pub async fn check_in(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     // 签到会读取库内简历/意向做匹配：与其它读简历路径一致，要求求职核心同意。
     if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
-        return r;
+        return *r;
     }
     if let Err(e) = ensure_schema(&state).await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());

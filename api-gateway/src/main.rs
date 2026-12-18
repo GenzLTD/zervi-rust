@@ -440,7 +440,7 @@ async fn route_to_user_service(State(state): State<AppState>, req: Request) -> R
 async fn route_to_jobfirst_slice(State(state): State<AppState>, mut req: Request) -> Response {
     if let Err(resp) = tatha::authenticate_and_stamp(&mut req).await {
         tracing::warn!("🚫 /api/v1/slice rejected: no identity");
-        return resp;
+        return *resp;
     }
     // D7：端口让到 3008，避免与 application-service（3005）撞车。
     route_to_service(&state, "jobfirst-slice-service", 3008, req).await
