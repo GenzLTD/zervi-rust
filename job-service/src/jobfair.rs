@@ -66,8 +66,10 @@ const DEMO_COMPANIES: &[(&str, &str, &str, &str, &str, &str)] = &[
 
 /// 按启动当天生成仍可预约的演示场次。写死 12 月 5–6 日会在当天之后被 `past_deadline` 全部拒绝。
 fn upcoming_demo_sessions() -> Vec<(String, String, String, String, i32, String)> {
-    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-    let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+    let Some(now) = shanghai_now() else {
+        return Vec::new();
+    };
+    let today = now.date_naive();
     let venue = "深圳会展中心（福田）";
     [
         (7_i64, "am", "上午 09:00-12:00"),
@@ -1830,12 +1832,19 @@ fn session_json(row: &sea_orm::QueryResult) -> Value {
     })
 }
 
+fn shanghai_now() -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    let tz = chrono::FixedOffset::east_opt(8 * 3600)?;
+    Some(chrono::Utc::now().with_timezone(&tz))
+}
+
 fn past_deadline(deadline: &str) -> bool {
     let deadline = deadline.trim();
     if deadline.len() < 16 {
         return false;
     }
-    let now = chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
+    let Some(now) = shanghai_now() else {
+        return false;
+    };
     let now_s = now.format("%Y-%m-%d %H:%M").to_string();
     deadline < now_s.as_str()
 }
