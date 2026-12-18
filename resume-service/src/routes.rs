@@ -357,13 +357,14 @@ async fn improve_resume(
     }
     let text: String = if !resume_text.is_empty() {
         resume_text.chars().take(4000).collect()
+    } else if let Some(extracted) = body.extracted.as_ref() {
+        extracted.to_string().chars().take(4000).collect()
     } else {
-        body.extracted
-            .unwrap()
-            .to_string()
-            .chars()
-            .take(4000)
-            .collect()
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "请提供简历文本(resume_text)或已解析数据(extracted)",
+        );
     };
     let focus = body.focus.trim().to_lowercase();
     let focus_prompt = match focus.as_str() {
