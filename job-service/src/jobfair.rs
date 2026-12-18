@@ -648,12 +648,28 @@ fn company_for_job<'a>(job: &Value, catalog: &'a [CatalogCompany]) -> Option<&'a
     catalog.iter().find(|c| c.name == name)
 }
 
-/// 招聘会池判定：能落到目录企业，或岗位自带 attendance/boothNo（云端下发的招聘会岗位）。
+/// 字段存在且非空白才算是招聘会标记。106 快照里 5 条 `source=upload` 岗位
+/// 带着**空串** `attendance` / `boothNo`，按「键存在」判真会多算进招聘会池
+/// （3421 vs 106 的 3416，PR #42 评审 D4）。
+fn has_non_blank_text(job: &Value, key: &str) -> bool {
+    job.get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// 招聘会池判定：能落到目录企业，或岗位自带非空的 attendance/boothNo（云端下发的招聘会岗位）。
 fn is_jobfair_job(job: &Value, catalog: &[CatalogCompany]) -> bool {
     company_for_job(job, catalog).is_some()
-        || job.get("attendance").is_some()
-        || job.get("boothNo").is_some()
-        || job.get("booth_no").is_some()
+        || [
+            "attendance",
+            "attendanceType",
+            "attendance_type",
+            "boothNo",
+            "booth_no",
+        ]
+        .iter()
+        .any(|key| has_non_blank_text(job, key))
 }
 
 fn job_attendance(job: &Value, catalog: &[CatalogCompany]) -> String {
@@ -684,6 +700,36 @@ fn attendance_counts(jobs: &[Value], catalog: &[CatalogCompany]) -> (i64, i64) {
 }
 
 /// 列表/搜索/企业岗位共用的查询参数（`size` 是 107 与 mock 写法，`page_size` 是 106/三端写法）。
+const DEFAULT_JOB_PAGE_SIZE: i64 = 50;
+const MAX_JOB_PAGE_SIZE: i64 = 100;
+
+fn env_flag(raw: &str) -> bool {
+    matches!(raw.trim(), "1" | "true" | "TRUE" | "yes")
+}
+
+/// 是否显式要求整表返回（`all=1` / `page_size=0` / `size=0`）。
+fn wants_full_list(q: &JobsWireQuery) -> bool {
+    env_flag(&q.all)
+        || matches!(q.page_size, Some(n) if n <= 0)
+        || matches!(q.size, Some(n) if n <= 0)
+}
+
+/// 分页计划：返回 `(start, take, size)`。缺省 page=1&page_size=50（对齐 106）；
+/// 显式整表拉取时 `start=0`、`take=total`、`size=total`。
+fn paging_plan(q: &JobsWireQuery, total: usize) -> (usize, usize, i64) {
+    if wants_full_list(q) {
+        return (0, total, total.max(1) as i64);
+    }
+    let page = q.page.unwrap_or(1).max(1);
+    let size = q
+        .page_size
+        .or(q.size)
+        .unwrap_or(DEFAULT_JOB_PAGE_SIZE)
+        .clamp(1, MAX_JOB_PAGE_SIZE);
+    let start = ((page - 1).saturating_mul(size)).max(0) as usize;
+    (start, size as usize, size)
+}
+
 #[derive(Deserialize, Default)]
 pub(crate) struct JobsWireQuery {
     #[serde(default)]
@@ -702,6 +748,9 @@ pub(crate) struct JobsWireQuery {
     pub(crate) page_size: Option<i64>,
     #[serde(default)]
     pub(crate) size: Option<i64>,
+    /// 显式整表拉取：`all=1`（与 `page_size=0` / `size=0` 等价，写入契约）。
+    #[serde(default)]
+    pub(crate) all: String,
 }
 
 /// 当前用户的岗位收藏与已投递（未登录游客返回两个空集）。
@@ -856,23 +905,10 @@ async fn build_jobs_payload(
         })
         .collect();
     let total = filtered.len();
-    let paged = q.page.is_some() || q.page_size.is_some() || q.size.is_some();
+    let full = wants_full_list(q);
     let page = q.page.unwrap_or(1).max(1);
-    let size = match q.page_size.or(q.size) {
-        Some(s) => s.clamp(1, 100),
-        None if paged => 20,
-        None => total.max(1) as i64,
-    };
-    let start = if paged {
-        ((page - 1).saturating_mul(size)).max(0) as usize
-    } else {
-        0
-    };
-    let slice: Vec<Value> = if paged {
-        filtered.into_iter().skip(start).take(size as usize).collect()
-    } else {
-        filtered
-    };
+    let (start, take, size) = paging_plan(q, total);
+    let slice: Vec<Value> = filtered.into_iter().skip(start).take(take).collect();
     let (favs, applied) = personal_marks(state, principal).await;
     let jobs: Vec<Value> = slice
         .into_iter()
@@ -882,7 +918,7 @@ async fn build_jobs_payload(
             job
         })
         .collect();
-    let has_more = if paged { start + jobs.len() < total } else { false };
+    let has_more = !full && start + jobs.len() < total;
     Ok(json!({
         "jobs": jobs,
         "total": total,
@@ -894,7 +930,7 @@ async fn build_jobs_payload(
     }))
 }
 
-/// `GET /v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 共用入口。
+/// `GET /v1/jobs/list`、`/v1/jobs` 共用入口（`/v1/jobs/search` 走 `search_jobs`）。
 /// `/v1/jobs/recommend` 不走这里：它要求登录，并且只返回 `limit` 条。
 /// 原先 routes.rs 里的 list/search 只回 `{jobs,total}` 且不认分页/招聘会池，
 /// 招聘会页带 `scene=jobfair&page=&page_size=` 打过来时等于没生效。
@@ -911,6 +947,18 @@ pub(crate) async fn list_jobs(
         Ok(payload) => Json(payload).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
     }
+}
+
+/// `GET /v1/jobs/search`：106 忽略分页参数、一次回全部命中（`{jobs,total}`）。
+/// 本实现同样不分页（传了 `page_size` 也忽略），只在 106 形状上多带
+/// `counts/page/size/page_size/has_more`（超集，旧消费方只读 `jobs`/`total` 不受影响）。
+pub(crate) async fn search_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(mut q): Query<JobsWireQuery>,
+) -> Response {
+    q.all = "1".into();
+    list_jobs(State(state), headers, Query(q)).await
 }
 
 /// `GET /v1/companies/:company_id/jobs` —— 企业 → 岗位联动。
@@ -2038,8 +2086,9 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        appointment_record_json, demo_seed_allowed, normalize_doc, normalize_role, past_deadline,
-        rank_jobs_by_signals, recommend_limit, score_doc, session_label_of, upcoming_demo_sessions,
+        appointment_record_json, demo_seed_allowed, is_jobfair_job, normalize_doc,
+        normalize_role, paging_plan, past_deadline, rank_jobs_by_signals, recommend_limit,
+        score_doc, session_label_of, upcoming_demo_sessions, CatalogCompany, JobsWireQuery,
     };
     use serde_json::json;
 
@@ -2175,4 +2224,74 @@ mod tests {
     fn yesterday_deadline_is_closed() {
         assert!(past_deadline("2020-01-01 18:00"));
     }
+    fn catalog_with_company() -> Vec<CatalogCompany> {
+        vec![CatalogCompany {
+            id: "c-1".into(),
+            name: "深圳市人力资源服务有限公司".into(),
+            booth_no: "A001".into(),
+            attendance: "online_offline".into(),
+        }]
+    }
+
+    /// PR #42 评审 D4：106 快照里 5 条 upload 岗位带空串 attendance/boothNo，
+    /// 按「键存在」判真会多算进招聘会池（3421 vs 3416）。改为非空判定。
+    #[test]
+    fn blank_jobfair_markers_do_not_enter_pool() {
+        let catalog = catalog_with_company();
+        let upload_job = json!({
+            "id": "upload-1",
+            "title": "自传岗位",
+            "source": "upload",
+            "attendance": "",
+            "boothNo": "   ",
+            "company": "未登记公司",
+        });
+        assert!(!is_jobfair_job(&upload_job, &catalog));
+
+        let by_company = json!({"id": "j-1", "companyId": "c-1", "title": "前端"});
+        assert!(is_jobfair_job(&by_company, &catalog));
+
+        let with_attendance = json!({"id": "j-2", "attendance": "online_only", "title": "后端"});
+        assert!(is_jobfair_job(&with_attendance, &catalog));
+    }
+
+    /// PR #42 评审 D2：`/v1/jobs/list`、`/v1/companies/:id/jobs` 缺省对齐 106 的
+    /// page=1&page_size=50；整表拉取改走显式 `all=1` / `page_size=0`。
+    #[test]
+    fn jobs_list_defaults_to_fifty_per_page() {
+        let default_q = JobsWireQuery::default();
+        assert_eq!(paging_plan(&default_q, 3421), (0, 50, 50));
+
+        let page2 = JobsWireQuery {
+            page: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&page2, 3421), (50, 50, 50));
+
+        let size_alias = JobsWireQuery {
+            size: Some(20),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&size_alias, 3421), (0, 20, 20));
+
+        let zero_size = JobsWireQuery {
+            page_size: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&zero_size, 3421), (0, 3421, 3421));
+
+        let all_flag = JobsWireQuery {
+            all: "1".into(),
+            page: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&all_flag, 3421), (0, 3421, 3421));
+
+        let capped = JobsWireQuery {
+            page_size: Some(500),
+            ..Default::default()
+        };
+        assert_eq!(paging_plan(&capped, 3421), (0, 100, 100));
+    }
+
 }
