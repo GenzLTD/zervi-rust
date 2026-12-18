@@ -110,18 +110,14 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
 
 /// JWT 里的邮箱：looma 签在顶层 `email`，supabase 有时塞在 `user_metadata.email`。
 fn claims_email(claims: &Claims) -> Option<String> {
-    claims
-        .email
-        .clone()
-        .filter(|e| !e.is_empty())
-        .or_else(|| {
-            claims
-                .user_metadata
-                .as_ref()
-                .and_then(|m| m.get("email"))
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
+    claims.email.clone().filter(|e| !e.is_empty()).or_else(|| {
+        claims
+            .user_metadata
+            .as_ref()
+            .and_then(|m| m.get("email"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    })
 }
 
 /// 与 `api-gateway::local_auth::email_hash` / THOMAS 生态同一口径：`sha256(trim+lower)`。
@@ -193,7 +189,13 @@ async fn load_user(
         let user = users::Entity::find_by_id(claims.sub.clone())
             .one(&state.db)
             .await
-            .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+            .map_err(|e| {
+                fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    e.to_string(),
+                )
+            })?;
         if let Some(user) = user {
             return Ok(Some(principal_from_user(user)));
         }
@@ -255,7 +257,13 @@ async fn load_user(
                 let again = users::Entity::find_by_id(claims.sub.clone())
                     .one(&state.db)
                     .await
-                    .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+                    .map_err(|e| {
+                        fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "server_error",
+                            e.to_string(),
+                        )
+                    })?;
                 if let Some(user) = again {
                     return Ok(Some(principal_from_user(user)));
                 }
@@ -271,7 +279,11 @@ async fn load_user(
                         .one(&state.db)
                         .await
                         .map_err(|e| {
-                            fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string())
+                            fail(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                "server_error",
+                                e.to_string(),
+                            )
                         })?;
                     if let Some(other) = by_email {
                         tracing::error!(
@@ -306,7 +318,13 @@ async fn load_user(
         .filter(users::Column::SupabaseUid.eq(claims.sub.clone()))
         .one(&state.db)
         .await
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+        .map_err(|e| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e.to_string(),
+            )
+        })?;
     if let Some(user) = existing {
         return Ok(Some(principal_from_user(user)));
     }
@@ -320,7 +338,13 @@ async fn load_user(
             .filter(users::Column::Email.eq(email.clone()))
             .all(&state.db)
             .await
-            .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?;
+            .map_err(|e| {
+                fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    e.to_string(),
+                )
+            })?;
         match matches.len() {
             1 => {
                 let user = matches.into_iter().next().expect("len == 1");
@@ -328,7 +352,11 @@ async fn load_user(
                 let mut active: users::ActiveModel = user.into();
                 active.supabase_uid = Set(Some(claims.sub.clone()));
                 let saved = active.update(&state.db).await.map_err(|e| {
-                    fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string())
+                    fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        e.to_string(),
+                    )
                 })?;
                 tracing::info!(
                     user_id = %user_id,
@@ -393,7 +421,11 @@ async fn load_user(
         updated_at: Set(Some(now)),
     };
     let user = created.insert(&state.db).await.map_err(|e| {
-        fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string())
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            e.to_string(),
+        )
     })?;
     Ok(Some(principal_from_user(user)))
 }
@@ -411,7 +443,12 @@ async fn load_user(
 ///   "email": "<JWT email 或 null>"
 /// }
 /// ```
-fn need_link(sub: &str, email: Option<&str>, reason: &'static str, message: &'static str) -> Response {
+fn need_link(
+    sub: &str,
+    email: Option<&str>,
+    reason: &'static str,
+    message: &'static str,
+) -> Response {
     fail_extra(
         StatusCode::CONFLICT,
         "need_link",

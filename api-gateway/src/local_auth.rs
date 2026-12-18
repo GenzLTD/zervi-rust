@@ -159,11 +159,7 @@ pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Response> {
     };
     let token = raw.trim().strip_prefix("Bearer ").unwrap_or(raw).trim();
     if token.is_empty() {
-        return Err(err(
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "token 为空",
-        ));
+        return Err(err(StatusCode::UNAUTHORIZED, "unauthorized", "token 为空"));
     }
     let mut validation = Validation::new(Algorithm::HS256);
     validation.validate_aud = false;
@@ -183,7 +179,9 @@ pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Response> {
 }
 
 fn jwt_secret() -> Option<String> {
-    std::env::var("JWT_SECRET").ok().filter(|s| !s.trim().is_empty())
+    std::env::var("JWT_SECRET")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
 }
 
 fn normalize_email(raw: &str) -> String {
@@ -299,7 +297,10 @@ async fn find_by_email(db: &PgPool, email: &str) -> Result<Option<UserRow>, sqlx
         name: text(&r, "name"),
         tier: text(&r, "tier"),
         role: text(&r, "role"),
-        password_hash: r.try_get::<Option<String>, _>("password_hash").ok().flatten(),
+        password_hash: r
+            .try_get::<Option<String>, _>("password_hash")
+            .ok()
+            .flatten(),
     }))
 }
 
@@ -312,7 +313,10 @@ async fn find_by_id(db: &PgPool, id: &str) -> Result<Option<UserRow>, sqlx::Erro
         name: text(&r, "name"),
         tier: text(&r, "tier"),
         role: text(&r, "role"),
-        password_hash: r.try_get::<Option<String>, _>("password_hash").ok().flatten(),
+        password_hash: r
+            .try_get::<Option<String>, _>("password_hash")
+            .ok()
+            .flatten(),
     }))
 }
 
@@ -335,11 +339,7 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
         return err(StatusCode::BAD_REQUEST, "invalid_email", "邮箱格式不正确");
     }
     if req.password.chars().count() < 8 {
-        return err(
-            StatusCode::BAD_REQUEST,
-            "weak_password",
-            "密码至少 8 位",
-        );
+        return err(StatusCode::BAD_REQUEST, "weak_password", "密码至少 8 位");
     }
     let name = req
         .name
@@ -529,7 +529,11 @@ pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest
     };
     let code = req.code.trim();
     if code.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "bad_request", "wx.login code required");
+        return err(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "wx.login code required",
+        );
     }
     let openid = match resolve_openid(code).await {
         Ok(openid) => openid,
@@ -599,10 +603,7 @@ pub async fn wechat(State(state): State<AppState>, Json(req): Json<WechatRequest
 fn openid_log_id(openid: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(openid.as_bytes());
-    hex::encode(hasher.finalize())
-        .chars()
-        .take(8)
-        .collect()
+    hex::encode(hasher.finalize()).chars().take(8).collect()
 }
 
 async fn find_by_openid(db: &PgPool, openid: &str) -> Result<Option<UserRow>, sqlx::Error> {
@@ -614,7 +615,10 @@ async fn find_by_openid(db: &PgPool, openid: &str) -> Result<Option<UserRow>, sq
         name: text(&r, "name"),
         tier: text(&r, "tier"),
         role: text(&r, "role"),
-        password_hash: r.try_get::<Option<String>, _>("password_hash").ok().flatten(),
+        password_hash: r
+            .try_get::<Option<String>, _>("password_hash")
+            .ok()
+            .flatten(),
     }))
 }
 
@@ -747,14 +751,20 @@ mod tests {
 
     #[test]
     fn explicit_dev_flag_wins_even_with_secret() {
-        assert_eq!(openid_mode(Some("1"), "wx-app", "sec", None), OpenidMode::Dev);
+        assert_eq!(
+            openid_mode(Some("1"), "wx-app", "sec", None),
+            OpenidMode::Dev
+        );
     }
 
     #[test]
     fn secret_without_direct_opt_in_is_denied() {
         // 终端机把 AppSecret 配上却没显式允许直连：拒绝，不静默退回 dev_ 前缀。
         assert_eq!(openid_mode(None, "wx-app", "sec", None), OpenidMode::Denied);
-        assert_eq!(openid_mode(None, "wx-app", "sec", Some("0")), OpenidMode::Denied);
+        assert_eq!(
+            openid_mode(None, "wx-app", "sec", Some("0")),
+            OpenidMode::Denied
+        );
     }
 
     #[test]

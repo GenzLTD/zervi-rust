@@ -26,7 +26,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/application/:application_id",
             get(get_application).delete(delete_application),
         )
-        .route("/v1/application/:application_id/report", get(application_report))
+        .route(
+            "/v1/application/:application_id/report",
+            get(application_report),
+        )
         .route("/v1/jobs/:job_id/applications", get(job_applications))
         .with_state(state)
 }
@@ -91,20 +94,24 @@ async fn create_application(
     // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404。
     let resume_id = if !body.resume_id.trim().is_empty() {
         let Ok(id) = body.resume_id.parse::<i64>() else {
-            return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在或不属于当前用户");
+            return fail(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "简历不存在或不属于当前用户",
+            );
         };
         id
     } else {
-        match find_resume_id_by_external(
-            &state,
-            &principal.user_id,
-            body.resume_external_id.trim(),
-        )
-        .await
+        match find_resume_id_by_external(&state, &principal.user_id, body.resume_external_id.trim())
+            .await
         {
             Some(id) => id,
             None => {
-                return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在或不属于当前用户");
+                return fail(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    "简历不存在或不属于当前用户",
+                );
             }
         }
     };
@@ -113,9 +120,15 @@ async fn create_application(
         .await
         .ok()
         .flatten()
-        .filter(|d| d.doc_type == "resume" && meta_user(d.metadata.as_deref()) == principal.user_id);
+        .filter(|d| {
+            d.doc_type == "resume" && meta_user(d.metadata.as_deref()) == principal.user_id
+        });
     let Some(resume) = owned else {
-        return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在或不属于当前用户");
+        return fail(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "简历不存在或不属于当前用户",
+        );
     };
     if !job_exists(&state, &body.job_id).await {
         return fail(StatusCode::NOT_FOUND, "not_found", "职位不存在");
@@ -164,7 +177,11 @@ async fn create_application(
             Json(json!({ "application": app_json(&row), "already_exists": false })),
         )
             .into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            e.to_string(),
+        ),
     }
 }
 
@@ -231,7 +248,11 @@ async fn delete_application(
     active.updated_at = Set(now_tz());
     match active.update(&state.db).await {
         Ok(_) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "delete_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "delete_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -256,7 +277,11 @@ async fn application_report(
         .as_ref()
         .and_then(|d| d.metadata.as_deref())
         .and_then(|m| serde_json::from_str::<Value>(m).ok())
-        .and_then(|v| v.get("markdown").and_then(|s| s.as_str()).map(|s| s.to_string()))
+        .and_then(|v| {
+            v.get("markdown")
+                .and_then(|s| s.as_str())
+                .map(|s| s.to_string())
+        })
         .unwrap_or_default();
     if markdown.trim().len() < 20 {
         return fail(
@@ -327,7 +352,11 @@ fn app_json(row: &applications::Model) -> Value {
 
 fn meta_user(raw: Option<&str>) -> String {
     raw.and_then(|s| serde_json::from_str::<Value>(s).ok())
-        .and_then(|v| v.get("user_id").and_then(|u| u.as_str()).map(|s| s.to_string()))
+        .and_then(|v| {
+            v.get("user_id")
+                .and_then(|u| u.as_str())
+                .map(|s| s.to_string())
+        })
         .unwrap_or_default()
 }
 
@@ -369,7 +398,10 @@ async fn job_exists(state: &AppState, job_id: &str) -> bool {
 }
 
 async fn job_owned_by(state: &AppState, job_id: &str, user_id: &str) -> bool {
-    if let Ok(Some(post)) = job_posts::Entity::find_by_id(job_id.to_string()).one(&state.db).await {
+    if let Ok(Some(post)) = job_posts::Entity::find_by_id(job_id.to_string())
+        .one(&state.db)
+        .await
+    {
         if post.user_id == user_id {
             return true;
         }
@@ -381,7 +413,8 @@ async fn job_owned_by(state: &AppState, job_id: &str, user_id: &str) -> bool {
         .unwrap_or_default()
         .into_iter()
         .any(|d| {
-            let meta: Value = serde_json::from_str(d.metadata.as_deref().unwrap_or("{}")).unwrap_or(json!({}));
+            let meta: Value =
+                serde_json::from_str(d.metadata.as_deref().unwrap_or("{}")).unwrap_or(json!({}));
             let id_ok = meta.get("job_id").and_then(|v| v.as_str()) == Some(job_id)
                 || meta.pointer("/parsed/id").and_then(|v| v.as_str()) == Some(job_id);
             let owner_ok = meta.get("user_id").and_then(|v| v.as_str()) == Some(user_id);

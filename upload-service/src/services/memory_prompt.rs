@@ -206,7 +206,9 @@ mod tests {
 
     #[test]
     fn limits_hit_count() {
-        let hits: Vec<_> = (0..10).map(|i| json!({"content": format!("第{i}条")})).collect();
+        let hits: Vec<_> = (0..10)
+            .map(|i| json!({"content": format!("第{i}条")}))
+            .collect();
         assert_eq!(prepare_lines(&hits, 3, 300).len(), 3);
     }
 
@@ -231,13 +233,16 @@ mod tests {
         use serde_json::json;
         let hits = vec![
             json!({"id": "m-1", "content": "甲"}),
-            json!({"content": "乙"}),              // 无 id ⇒ 空串占位
+            json!({"content": "乙"}),               // 无 id ⇒ 空串占位
             json!({"id": "m-3", "content": "   "}), // 空白 ⇒ 整条跳过
             json!({"id": "m-4", "content": "丙"}),
         ];
         let (lines, ids) = prepare(&hits, 5, 300);
         assert_eq!(lines.len(), 3);
-        assert_eq!(ids, vec!["m-1".to_string(), String::new(), "m-4".to_string()]);
+        assert_eq!(
+            ids,
+            vec!["m-1".to_string(), String::new(), "m-4".to_string()]
+        );
     }
 
     /// 截断到 max_hits 时，id 也要跟着截（否则 digest 里的 id 比正文多）。

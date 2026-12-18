@@ -112,7 +112,8 @@ impl DeepSeekClient {
         &self,
         document_text: &str,
     ) -> Result<ExtractedResumeInfo, anyhow::Error> {
-        self.extract_resume_info_with_memory(document_text, None).await
+        self.extract_resume_info_with_memory(document_text, None)
+            .await
     }
 
     /// 提取简历信息，可选注入一段「历史处理记录」。

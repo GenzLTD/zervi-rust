@@ -113,7 +113,13 @@ impl Lifecycle {
 
     fn to_mode(self) -> ClientLifecycleMode {
         // 客户端能说的版本上限：全部已知版本，由新到旧。
-        let preferred = || ProtocolVersion::KNOWN_VERSIONS.iter().rev().cloned().collect::<Vec<_>>();
+        let preferred = || {
+            ProtocolVersion::KNOWN_VERSIONS
+                .iter()
+                .rev()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
         match self {
             Lifecycle::Legacy => ClientLifecycleMode::Initialize,
             Lifecycle::Auto => ClientLifecycleMode::Auto {
@@ -147,7 +153,10 @@ pub struct HandshakeReport {
 /// 拉起子进程、完成握手、列工具 —— **不调用任何业务工具**。
 ///
 /// 这是 T1.0 的全部内容：只验「能不能对上话、对到哪个版本、它自报有哪些工具」。
-pub async fn probe_handshake(spec: &McpServerSpec, lifecycle: Lifecycle) -> Result<HandshakeReport> {
+pub async fn probe_handshake(
+    spec: &McpServerSpec,
+    lifecycle: Lifecycle,
+) -> Result<HandshakeReport> {
     let transport = TokioChildProcess::new(spec.to_command()).with_context(|| {
         format!(
             "无法拉起 MCP 子进程：{} {}（检查 program 路径与 args）",
@@ -156,16 +165,16 @@ pub async fn probe_handshake(spec: &McpServerSpec, lifecycle: Lifecycle) -> Resu
         )
     })?;
 
-    let service: RunningService<RoleClient, ()> = ()
-        .serve_with_lifecycle(transport, lifecycle.to_mode())
-        .await
-        .with_context(|| {
-            format!(
-                "MCP 握手失败（lifecycle={:?}）。常见原因：① 对端只支持另一种 lifecycle；\
+    let service: RunningService<RoleClient, ()> =
+        ().serve_with_lifecycle(transport, lifecycle.to_mode())
+            .await
+            .with_context(|| {
+                format!(
+                    "MCP 握手失败（lifecycle={:?}）。常见原因：① 对端只支持另一种 lifecycle；\
                  ② Python 环境缺依赖，子进程起不来；③ 对端 stdout 被日志污染，破坏了 JSON-RPC 帧。",
-                lifecycle
-            )
-        })?;
+                    lifecycle
+                )
+            })?;
 
     let peer_info = service
         .peer_info()
@@ -391,16 +400,16 @@ impl McpMemoryClient {
                 spec.args.join(" ")
             )
         })?;
-        let service = ()
-            .serve_with_lifecycle(transport, lifecycle.to_mode())
-            .await
-            .with_context(|| {
-                format!(
-                    "MCP 握手失败（lifecycle={:?}）。常见原因：① Python 环境缺依赖；\
+        let service =
+            ().serve_with_lifecycle(transport, lifecycle.to_mode())
+                .await
+                .with_context(|| {
+                    format!(
+                        "MCP 握手失败（lifecycle={:?}）。常见原因：① Python 环境缺依赖；\
                      ② program 指向的不是能跑 cortex-mcp 的解释器；③ 对端 stdout 被日志污染。",
-                    lifecycle
-                )
-            })?;
+                        lifecycle
+                    )
+                })?;
         Ok(Self {
             peer: service.peer().clone(),
             protocol_version: service
@@ -516,7 +525,10 @@ impl McpMemoryClient {
             args.insert("kind".into(), serde_json::Value::String(kind.to_string()));
         }
         if let Some(role) = actor_role.map(str::trim).filter(|s| !s.is_empty()) {
-            args.insert("actor_role".into(), serde_json::Value::String(role.to_string()));
+            args.insert(
+                "actor_role".into(),
+                serde_json::Value::String(role.to_string()),
+            );
         }
 
         let value = self.call_tool("recall", args, self.recall_timeout).await?;

@@ -51,10 +51,7 @@ pub async fn profile(State(state): State<AppState>, req: Request) -> Response {
     }
 }
 
-pub async fn sync(
-    State(state): State<AppState>,
-    req: Request,
-) -> Response {
+pub async fn sync(State(state): State<AppState>, req: Request) -> Response {
     if !dev_auth_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
@@ -128,10 +125,7 @@ pub struct MissionBody {
 /// 注意：本地 PG 的 mission_completions 没有 UNIQUE(user_id, mission_id)
 /// 约束，幂等靠先查后插；looma 侧 `match` 的共识门（403 consensus_required）
 /// 在本地开发面不设，联调不阻塞。
-pub async fn mission_complete(
-    State(state): State<AppState>,
-    req: Request,
-) -> Response {
+pub async fn mission_complete(State(state): State<AppState>, req: Request) -> Response {
     if !dev_auth_enabled() {
         return crate::route_to_legacy_backend(State(state), req).await;
     }
@@ -150,11 +144,19 @@ pub async fn mission_complete(
     };
     let mission_id = payload.mission_id.unwrap_or_default().trim().to_string();
     if mission_id.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "bad_request", "mission_id required");
+        return err(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "mission_id required",
+        );
     }
     let xp_reward = payload.xp_reward.unwrap_or(10);
     if xp_reward < 0 {
-        return err(StatusCode::BAD_REQUEST, "bad_request", "xp_reward must be non-negative");
+        return err(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "xp_reward must be non-negative",
+        );
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
@@ -332,7 +334,15 @@ async fn load_profile(db: &sqlx::PgPool, user_id: &str) -> Result<Value, sqlx::E
             row.try_get::<i32, _>("level").unwrap_or(1),
             row.try_get::<String, _>("updated_at").unwrap_or_default(),
         ),
-        None => (String::new(), None, String::new(), String::new(), 0, 1, String::new()),
+        None => (
+            String::new(),
+            None,
+            String::new(),
+            String::new(),
+            0,
+            1,
+            String::new(),
+        ),
     };
 
     Ok(json!({

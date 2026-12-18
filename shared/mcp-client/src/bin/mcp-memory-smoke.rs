@@ -93,7 +93,9 @@ async fn main() -> ExitCode {
     println!(
         "[PASS] connect      {}ms  protocolVersion={}",
         t0.elapsed().as_millis(),
-        client.protocol_version().unwrap_or_else(|| "(未协商)".into())
+        client
+            .protocol_version()
+            .unwrap_or_else(|| "(未协商)".into())
     );
 
     let mut all_ok = true;
@@ -102,12 +104,7 @@ async fn main() -> ExitCode {
     let t = Instant::now();
     match client.list_tools().await {
         Ok(tools) => {
-            let need = [
-                "remember",
-                "recall",
-                "forget",
-                "consolidate_memories",
-            ];
+            let need = ["remember", "recall", "forget", "consolidate_memories"];
             let missing = need
                 .iter()
                 .filter(|n| !tools.iter().any(|t| t == *n))
@@ -133,10 +130,7 @@ async fn main() -> ExitCode {
     }
 
     // ① remember
-    let marker = format!(
-        "mcp-memory-smoke 探针记录 {}",
-        epoch_marker()
-    );
+    let marker = format!("mcp-memory-smoke 探针记录 {}", epoch_marker());
     let t = Instant::now();
     let memory_id = match client
         .remember(
@@ -164,7 +158,10 @@ async fn main() -> ExitCode {
 
     // ② recall（带超时上限）
     let t = Instant::now();
-    match client.recall(&marker, Some("episodic"), 5, Some("observer")).await {
+    match client
+        .recall(&marker, Some("episodic"), 5, Some("observer"))
+        .await
+    {
         Ok(hits) => {
             // 注意：真实 cortex-mcp 的 recall 会走向量检索，命中条数取决于 embedding，
             // 这里不把「必须命中」当断言，只断言调用在超时内返回。
