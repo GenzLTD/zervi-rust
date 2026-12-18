@@ -18,10 +18,14 @@
 #   - job-service   ：check + test（PR #42 起。招聘会读写此前不在门禁里）
 #   - auth / user / application / company / upload / payment / jobfirst-slice：
 #     check + clippy -D warnings。有单测且当前能过的 crate 另跑 test。
+#   - common / consul-client / mcp-client / service-auth：
+#     check + clippy -D warnings。common 与 mcp-client 另跑 test。
+#     consul-client 的单测目前全部 ignore。service-auth 的 doctest 仍失败
+#     （示例未导入 crate），本轮不把它升为 test 门禁。
 #
 # 门禁：
 #   - `cargo fmt --all --check`
-#   - `cargo clippy -- -D warnings`：上述客户端相关 crate 已清干净。
+#   - `cargo clippy -- -D warnings`：上述客户端相关 crate 与共享库已清干净。
 #   - `cargo audit`：扫描 Cargo.lock 中的已知漏洞。当前为报告性（continue-on-error），
 #     存量高版本依赖（sqlx 0.7 / reqwest 0.11 / zip 0.6 / calamine 0.24 等）需专项升级后再转阻断。
 # upload-service 默认不开 local-llm，避免 CI 依赖 libclang。
@@ -234,6 +238,74 @@ jobs:
         run: cargo clippy -p jobfirst-slice-service --locked --all-targets -- -D warnings
       - name: cargo test -p jobfirst-slice-service --locked
         run: cargo test -p jobfirst-slice-service --locked
+
+  common:
+    name: common (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p common --locked
+        run: cargo check -p common --locked
+      - name: cargo clippy -p common --locked
+        run: cargo clippy -p common --locked --all-targets -- -D warnings
+      - name: cargo test -p common --locked
+        run: cargo test -p common --locked
+
+  consul-client:
+    name: consul-client (check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p consul-client --locked
+        run: cargo check -p consul-client --locked
+      - name: cargo clippy -p consul-client --locked
+        run: cargo clippy -p consul-client --locked --all-targets -- -D warnings
+
+  mcp-client:
+    name: mcp-client (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p mcp-client --locked
+        run: cargo check -p mcp-client --locked
+      - name: cargo clippy -p mcp-client --locked
+        run: cargo clippy -p mcp-client --locked --all-targets -- -D warnings
+      - name: cargo test -p mcp-client --locked
+        run: cargo test -p mcp-client --locked
+
+  service-auth:
+    name: service-auth (check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p service-auth --locked
+        run: cargo check -p service-auth --locked
+      - name: cargo clippy -p service-auth --locked
+        run: cargo clippy -p service-auth --locked --all-targets -- -D warnings
 
   cargo-audit:
     name: cargo audit
