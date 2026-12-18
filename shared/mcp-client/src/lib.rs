@@ -671,7 +671,7 @@ mod tests {
     #[test]
     fn recall_payload_passes_array_through() {
         let payload = json!([{"id": "m-1", "content": "后端"}, {"id": "m-2"}]);
-        let hits = normalize_recall_payload(payload).unwrap();
+        let hits = normalize_recall_payload(payload).expect("recall payload should normalize");
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0]["id"], "m-1");
     }
@@ -680,11 +680,11 @@ mod tests {
     #[test]
     fn recall_payload_null_and_sentinel_are_empty() {
         assert!(normalize_recall_payload(serde_json::Value::Null)
-            .unwrap()
+            .expect("recall payload should normalize")
             .is_empty());
         assert!(
             normalize_recall_payload(json!("no relevant memories. Try different keywords."))
-                .unwrap()
+                .expect("recall payload should normalize")
                 .is_empty()
         );
     }
@@ -707,7 +707,8 @@ mod tests {
     /// 单个对象（对端不回数组的兜底）仍当一条命中，不要一刀切成错误。
     #[test]
     fn recall_payload_single_object_is_one_hit() {
-        let hits = normalize_recall_payload(json!({"id": "m-9", "content": "单条"})).unwrap();
+        let hits = normalize_recall_payload(json!({"id": "m-9", "content": "单条"}))
+            .expect("recall payload should normalize");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0]["id"], "m-9");
     }
@@ -746,7 +747,8 @@ mod tests {
         .expect_err("拒绝文案不能是 Ok");
         assert!(err.contains("denied by min_role"), "{err}");
         assert_eq!(
-            classify_remember_text("remembered m-1 (episodic)").unwrap(),
+            classify_remember_text("remembered m-1 (episodic)")
+                .expect("successful remember text should classify"),
             "m-1"
         );
     }

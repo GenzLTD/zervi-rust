@@ -246,12 +246,20 @@ mod tests {
             memory_skip_reason: Some("MCP_ENABLED=false（记忆层未启用）".into()),
             extraction_digest: None,
         })
-        .unwrap();
+        .expect("upload record should serialize to JSON");
 
         assert!(body.get("extraction_digest").is_none());
         // flatten 的老字段仍在顶层
-        assert_eq!(body.get("id").unwrap(), "up-1");
-        assert_eq!(body.get("memory_used").unwrap(), false);
+        assert_eq!(
+            body.get("id")
+                .expect("legacy upload body should include id"),
+            "up-1"
+        );
+        assert_eq!(
+            body.get("memory_used")
+                .expect("legacy upload body should include memory_used"),
+            false
+        );
         assert!(body.get("memory_skip_reason").is_some());
     }
 
@@ -264,7 +272,7 @@ mod tests {
             memory_skip_reason: None,
             extraction_digest: Some(base_digest()),
         })
-        .unwrap();
+        .expect("upload record should serialize to JSON");
 
         let digest = body
             .get("extraction_digest")
@@ -297,12 +305,16 @@ mod tests {
             "professionalism",
         ] {
             assert!(
-                digest.get("quality").unwrap().get(key).is_some(),
+                digest
+                    .get("quality")
+                    .expect("digest should include quality")
+                    .get(key)
+                    .is_some(),
                 "quality 缺字段: {key}"
             );
         }
         // 测量面不得扩 PII：digest 里不允许出现姓名/手机/邮箱
-        let text = serde_json::to_string(&digest).unwrap();
+        let text = serde_json::to_string(&digest).expect("digest should serialize to JSON text");
         assert!(!text.contains("phone") && !text.contains("email"));
     }
 }

@@ -63,8 +63,8 @@ mod tests {
 
     #[test]
     fn real_values_pass_through() {
-        let s: Sample =
-            serde_json::from_str(r#"{"text": "ok", "score": 42, "items": ["a"]}"#).unwrap();
+        let s: Sample = serde_json::from_str(r#"{"text": "ok", "score": 42, "items": ["a"]}"#)
+            .expect("fixture JSON should deserialize");
         assert_eq!(s.text, "ok");
         assert_eq!(s.score, 42);
         assert_eq!(s.items, vec!["a".to_string()]);

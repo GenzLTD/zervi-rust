@@ -244,7 +244,12 @@ mod tests {
         );
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0]["job_id"], "demo-1");
-        assert!(ranked[0]["score"].as_f64().unwrap() > 0.0);
+        assert!(
+            ranked[0]["score"]
+                .as_f64()
+                .expect("ranked score should be a number")
+                > 0.0
+        );
     }
 
     #[test]

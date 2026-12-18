@@ -2191,7 +2191,7 @@ mod tests {
         assert_eq!(record["session_label"], record["sessionLabel"]);
         assert!(record["session_label"]
             .as_str()
-            .unwrap()
+            .expect("session_label should be a string")
             .contains("2026-12-20"));
         assert_eq!(record["submitted_at"], record["submittedAt"]);
         assert_eq!(record["session_id"], "s-1");
@@ -2214,7 +2214,7 @@ mod tests {
             "workExperiences": [{"company": "南粤", "bank_card_no": "6222000000000000"}],
             "summary": "三年前端",
         });
-        let cleaned = normalize_doc(&doc).unwrap();
+        let cleaned = normalize_doc(&doc).expect("resume document should normalize");
         let text = cleaned.to_string();
         assert!(!text.contains("440301199912310000"), "{text}");
         assert!(!text.contains("6222000000000000"), "{text}");
@@ -2231,8 +2231,13 @@ mod tests {
             "summary": "三年前端，做过多端组件",
             "workExperiences": [{"company": "南粤"}],
         }))
-        .unwrap();
-        assert!(scored["score"].as_i64().unwrap() >= 60);
+        .expect("filled resume document should score");
+        assert!(
+            scored["score"]
+                .as_i64()
+                .expect("score_doc should return an integer score")
+                >= 60
+        );
     }
 
     #[test]
