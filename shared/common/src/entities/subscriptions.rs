@@ -3,29 +3,43 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `subscriptions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "subscriptions")]
 pub struct Model {
+    /// `subscriptions.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `subscriptions.user_id` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub user_id: String,
+    /// `subscriptions.tier` 列。
     #[sea_orm(column_type = "Text")]
     pub tier: String,
+    /// `subscriptions.plan_id` 列。
     #[sea_orm(column_type = "Text")]
     pub plan_id: String,
+    /// `subscriptions.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `subscriptions.started_at` 列。
     pub started_at: Option<DateTimeWithTimeZone>,
+    /// `subscriptions.expires_at` 列。
     pub expires_at: DateTimeWithTimeZone,
+    /// `subscriptions.auto_renew` 列。
     pub auto_renew: Option<i32>,
+    /// `subscriptions.cancel_at_period_end` 列。
     pub cancel_at_period_end: Option<i32>,
+    /// `subscriptions.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `subscriptions.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `subscriptions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

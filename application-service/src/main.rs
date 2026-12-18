@@ -1,3 +1,5 @@
+//! 投递服务：职位申请的创建与查询。
+
 mod routes;
 
 use common::looma::AppState;

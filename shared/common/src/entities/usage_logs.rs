@@ -3,21 +3,29 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `usage_logs` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "usage_logs")]
 pub struct Model {
+    /// `usage_logs.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `usage_logs.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `usage_logs.endpoint` 列。
     #[sea_orm(column_type = "Text")]
     pub endpoint: String,
+    /// `usage_logs.tokens_used` 列。
     pub tokens_used: Option<i32>,
+    /// `usage_logs.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `usage_logs` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

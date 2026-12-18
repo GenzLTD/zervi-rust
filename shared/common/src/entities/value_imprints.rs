@@ -3,19 +3,27 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `value_imprints` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "value_imprints")]
 pub struct Model {
+    /// `value_imprints.user_id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub user_id: String,
+    /// `value_imprints.survival` 列。
     pub survival: i32,
+    /// `value_imprints.freedom` 列。
     pub freedom: i32,
+    /// `value_imprints.belonging` 列。
     pub belonging: i32,
+    /// `value_imprints.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `value_imprints` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

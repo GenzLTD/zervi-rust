@@ -1,3 +1,5 @@
+//! 公司服务：企业资料读写。
+
 mod routes;
 
 use common::looma::AppState;

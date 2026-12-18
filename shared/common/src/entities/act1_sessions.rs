@@ -3,18 +3,24 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `act1_sessions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "act1_sessions")]
 pub struct Model {
+    /// `act1_sessions.session_id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub session_id: String,
+    /// `act1_sessions.state_json` 列。
     #[sea_orm(column_type = "Text")]
     pub state_json: String,
+    /// `act1_sessions.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `act1_sessions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `NarrativeSessions`。
     #[sea_orm(
         belongs_to = "super::narrative_sessions::Entity",
         from = "Column::SessionId",

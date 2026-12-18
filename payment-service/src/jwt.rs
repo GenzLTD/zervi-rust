@@ -39,14 +39,19 @@ const DEFAULT_TTL_SECS: i64 = 20 * 60;
 const DEFAULT_REFRESH_MARGIN_SECS: i64 = 2 * 60;
 
 #[derive(Debug, Error)]
+/// Apple JWT 配置或签发错误。
 pub enum JwtError {
     #[error("missing Apple JWT config: set {0}")]
+    /// 缺少必要环境变量。
     MissingConfig(&'static str),
     #[error("private key load failed: {0}")]
+    /// 私钥加载失败。
     KeyLoad(String),
     #[error("token sign failed: {0}")]
+    /// 令牌签发失败。
     Sign(String),
     #[error("AppleJwtSigner mutex poisoned")]
+    /// 签发器缓存锁已中毒。
     MutexPoisoned,
 }
 
@@ -55,9 +60,13 @@ pub enum JwtError {
 // ============================================================
 
 #[derive(Debug, Clone)]
+/// App Store Server API 的 ES256 配置。
 pub struct AppleJwtConfig {
+    /// Issuer ID。
     pub issuer_id: String,
+    /// Key ID。
     pub key_id: String,
+    /// 应用 Bundle ID。
     pub bundle_id: String,
     /// PKCS#8（或 SEC1）PEM 私钥内容。
     pub private_key_pem: String,
@@ -65,6 +74,10 @@ pub struct AppleJwtConfig {
 
 impl AppleJwtConfig {
     /// 按注释表加载：PEM 内容优先，其次 .p8 文件路径。
+    ///
+    /// # Errors
+    ///
+    /// 缺少必要环境变量或私钥文件无法读取时返回错误。
     pub fn from_env() -> Result<Self, JwtError> {
         let issuer_id = nonempty_env("APPLE_ISSUER_ID", "APPLE_ISSUER_ID")?;
         let key_id = nonempty_env("APPLE_KEY_ID", "APPLE_KEY_ID")?;
@@ -120,6 +133,7 @@ struct CachedToken {
     expires_at: i64,
 }
 
+/// 带缓存的 ES256 请求令牌签发器。
 pub struct AppleJwtSigner {
     key: EncodingKey,
     issuer_id: String,
@@ -131,6 +145,11 @@ pub struct AppleJwtSigner {
 }
 
 impl AppleJwtSigner {
+    /// 用配置构造签发器。
+    ///
+    /// # Errors
+    ///
+    /// 私钥 PEM 无法解析时返回 [`JwtError::KeyLoad`]。
     pub fn new(config: AppleJwtConfig) -> Result<Self, JwtError> {
         let key = EncodingKey::from_ec_pem(config.private_key_pem.as_bytes())
             .map_err(|e| JwtError::KeyLoad(e.to_string()))?;
@@ -156,6 +175,10 @@ impl AppleJwtSigner {
     /// 取有效 token。缓存命中且剩余寿命充足 ⇒ 直接复用；否则重签。
     ///
     /// 同步锁即可：签发是纯 CPU（µs 级），无 await 点，不值得上 tokio 锁。
+    ///
+    /// # Errors
+    ///
+    /// 缓存锁中毒或 ES256 签发失败时返回错误。
     pub fn token(&self) -> Result<String, JwtError> {
         let mut guard = self.cached.lock().map_err(|_| JwtError::MutexPoisoned)?;
         let now = unix_now();

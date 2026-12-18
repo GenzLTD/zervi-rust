@@ -3,33 +3,47 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `narrative_sessions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "narrative_sessions")]
 pub struct Model {
+    /// `narrative_sessions.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `narrative_sessions.user_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_id: Option<String>,
+    /// `narrative_sessions.domain` 列。
     #[sea_orm(column_type = "Text")]
     pub domain: String,
+    /// `narrative_sessions.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `narrative_sessions.duration_seconds` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub duration_seconds: Option<f64>,
+    /// `narrative_sessions.started_at` 列。
     pub started_at: Option<DateTimeWithTimeZone>,
+    /// `narrative_sessions.ended_at` 列。
     pub ended_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `narrative_sessions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Act1Sessions`。
     #[sea_orm(has_many = "super::act1_sessions::Entity")]
     Act1Sessions,
+    /// 关联 `DomainVisits`。
     #[sea_orm(has_many = "super::domain_visits::Entity")]
     DomainVisits,
+    /// 关联 `NarrativeEvents`。
     #[sea_orm(has_many = "super::narrative_events::Entity")]
     NarrativeEvents,
+    /// 关联 `NarrativeFeedback`。
     #[sea_orm(has_one = "super::narrative_feedback::Entity")]
     NarrativeFeedback,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

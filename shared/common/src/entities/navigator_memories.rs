@@ -3,33 +3,47 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `navigator_memories` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "navigator_memories")]
 pub struct Model {
+    /// `navigator_memories.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `navigator_memories.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `navigator_memories.memory_level` 列。
     #[sea_orm(column_type = "Text")]
     pub memory_level: String,
+    /// `navigator_memories.content` 列。
     #[sea_orm(column_type = "Text")]
     pub content: String,
+    /// `navigator_memories.context` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub context: Option<String>,
+    /// `navigator_memories.domain` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub domain: Option<String>,
+    /// `navigator_memories.choice` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub choice: Option<String>,
+    /// `navigator_memories.importance` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub importance: Option<f64>,
+    /// `navigator_memories.referenced_count` 列。
     pub referenced_count: Option<i32>,
+    /// `navigator_memories.session_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub session_id: Option<String>,
+    /// `navigator_memories.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `navigator_memories` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

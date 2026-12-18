@@ -3,32 +3,45 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `sales_inquiries` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "sales_inquiries")]
 pub struct Model {
+    /// `sales_inquiries.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `sales_inquiries.user_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_id: Option<String>,
+    /// `sales_inquiries.company_name` 列。
     #[sea_orm(column_type = "Text")]
     pub company_name: String,
+    /// `sales_inquiries.contact_name` 列。
     #[sea_orm(column_type = "Text")]
     pub contact_name: String,
+    /// `sales_inquiries.contact_email` 列。
     #[sea_orm(column_type = "Text")]
     pub contact_email: String,
+    /// `sales_inquiries.contact_phone` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub contact_phone: Option<String>,
+    /// `sales_inquiries.scale` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub scale: Option<String>,
+    /// `sales_inquiries.message` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub message: Option<String>,
+    /// `sales_inquiries.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `sales_inquiries.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `sales_inquiries` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

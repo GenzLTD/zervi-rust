@@ -3,23 +3,32 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `quota_records` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "quota_records")]
 pub struct Model {
+    /// `quota_records.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `quota_records.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `quota_records.resource` 列。
     #[sea_orm(column_type = "Text")]
     pub resource: String,
+    /// `quota_records.date` 列。
     #[sea_orm(column_type = "Text")]
     pub date: String,
+    /// `quota_records.used` 列。
     pub used: Option<i32>,
+    /// `quota_records.daily_limit` 列。
     pub daily_limit: i32,
 }
 
+/// `quota_records` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

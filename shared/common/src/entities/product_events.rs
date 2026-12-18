@@ -3,29 +3,41 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `product_events` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "product_events")]
 pub struct Model {
+    /// `product_events.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `product_events.event_name` 列。
     #[sea_orm(column_type = "Text")]
     pub event_name: String,
+    /// `product_events.user_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_id: Option<String>,
+    /// `product_events.session_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub session_id: Option<String>,
+    /// `product_events.platform` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub platform: Option<String>,
+    /// `product_events.share_code` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub share_code: Option<String>,
+    /// `product_events.source` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub source: Option<String>,
+    /// `product_events.success` 列。
     pub success: i32,
+    /// `product_events.properties_json` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub properties_json: Option<String>,
+    /// `product_events.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
 }
 
+/// `product_events` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

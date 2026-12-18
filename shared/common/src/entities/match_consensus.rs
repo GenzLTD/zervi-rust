@@ -3,29 +3,42 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `match_consensus` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "match_consensus")]
 pub struct Model {
+    /// `match_consensus.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `match_consensus.fleet_id` 列。
     #[sea_orm(column_type = "Text")]
     pub fleet_id: String,
+    /// `match_consensus.initiator_id` 列。
     #[sea_orm(column_type = "Text")]
     pub initiator_id: String,
+    /// `match_consensus.candidate_id` 列。
     #[sea_orm(column_type = "Text")]
     pub candidate_id: String,
+    /// `match_consensus.match_score` 列。
     pub match_score: i32,
+    /// `match_consensus.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `match_consensus.reason` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub reason: Option<String>,
+    /// `match_consensus.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `match_consensus.verified_at` 列。
     pub verified_at: Option<DateTimeWithTimeZone>,
+    /// `match_consensus.expires_at` 列。
     pub expires_at: DateTimeWithTimeZone,
 }
 
+/// `match_consensus` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users2`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::CandidateId",
@@ -34,6 +47,7 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     Users2,
+    /// 关联 `Users1`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::InitiatorId",

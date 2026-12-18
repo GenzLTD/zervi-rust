@@ -1,3 +1,5 @@
+//! 认证服务：注册、登录与令牌签发。
+
 use axum::{
     routing::{get, post},
     Router,
@@ -19,10 +21,14 @@ mod utils;
 use config::Config;
 use utils::jwt::JwtService;
 
+/// 认证服务的请求状态。
 #[derive(Clone)]
 pub struct AppState {
+    /// 数据库连接。
     pub db: DatabaseConnection,
+    /// Redis 连接，用于会话或验证码。
     pub redis: ConnectionManager,
+    /// JWT 签发与校验。
     pub jwt_service: JwtService,
 }
 

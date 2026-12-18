@@ -1,3 +1,5 @@
+//! 上传服务：接收简历/JD 文件，解析后写入存储与数据库。
+
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
@@ -30,16 +32,22 @@ use services::{
 use services::local_llm_client::LocalLLMClient;
 use utils::jwt::JwtService;
 
+/// 上传服务的请求状态。
 #[derive(Clone)]
 pub struct AppState {
+    /// 数据库连接。
     pub db: DatabaseConnection,
+    /// 本地文件存储。
     pub storage: Arc<LocalStorage>,
+    /// JWT 校验。
     pub jwt_service: JwtService,
+    /// 文档解析流水线。
     pub processor: Arc<DocumentProcessor>,
-    // 记忆层（cortex-mcp）。不可用时内部为 None，调用返回「跳过原因」。
+    /// 记忆层（cortex-mcp）。不可用时内部为 None，调用返回「跳过原因」。
     pub memory: Arc<MemoryLayer>,
-    // Phase 1改进: 并发控制
+    /// 上传并发上限。
     pub upload_semaphore: Arc<tokio::sync::Semaphore>,
+    /// 进程配置。
     pub config: Config,
 }
 

@@ -3,28 +3,41 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `boost_packs` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "boost_packs")]
 pub struct Model {
+    /// `boost_packs.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `boost_packs.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `boost_packs.pack_name` 列。
     #[sea_orm(column_type = "Text")]
     pub pack_name: String,
+    /// `boost_packs.credits` 列。
     pub credits: i32,
+    /// `boost_packs.credits_used` 列。
     pub credits_used: Option<i32>,
+    /// `boost_packs.price_yuan` 列。
     pub price_yuan: Option<i32>,
+    /// `boost_packs.purchased_at` 列。
     pub purchased_at: Option<DateTimeWithTimeZone>,
+    /// `boost_packs.expires_at` 列。
     pub expires_at: DateTimeWithTimeZone,
+    /// `boost_packs.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
 }
 
+/// `boost_packs` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `BoostConsumptions`。
     #[sea_orm(has_many = "super::boost_consumptions::Entity")]
     BoostConsumptions,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

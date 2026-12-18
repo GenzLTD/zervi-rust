@@ -153,6 +153,10 @@ pub struct HandshakeReport {
 /// 拉起子进程、完成握手、列工具 —— **不调用任何业务工具**。
 ///
 /// 这是 T1.0 的全部内容：只验「能不能对上话、对到哪个版本、它自报有哪些工具」。
+///
+/// # Errors
+///
+/// 子进程拉不起来、握手失败，或 `tools/list` 失败时返回错误。
 pub async fn probe_handshake(
     spec: &McpServerSpec,
     lifecycle: Lifecycle,
@@ -392,6 +396,10 @@ impl McpMemoryClient {
     ///
     /// 生产一律传 [`Lifecycle::Legacy`] —— Mac 真机与 Dell 夹具对拍均确认：
     /// Python `mcp` 1.x 只认 `initialize`。
+    ///
+    /// # Errors
+    ///
+    /// 子进程拉不起来或握手失败时返回错误。
     pub async fn connect(spec: &McpServerSpec, lifecycle: Lifecycle) -> Result<Self> {
         let transport = TokioChildProcess::new(spec.to_command()).with_context(|| {
             format!(
@@ -439,6 +447,10 @@ impl McpMemoryClient {
     }
 
     /// 服务端工具名清单（用于启动自检）。
+    ///
+    /// # Errors
+    ///
+    /// `tools/list` 失败时返回错误。
     pub async fn list_tools(&self) -> Result<Vec<String>> {
         Ok(self
             .peer
@@ -511,6 +523,10 @@ impl McpMemoryClient {
     /// 对端在无命中时返回纯文本 `"no relevant memories"`，这里归一化成**空数组**；
     /// **除哨兵外的裸字符串一律当错误** —— 错误文案伪装成命中的坑见
     /// [`normalize_recall_payload`]。
+    ///
+    /// # Errors
+    ///
+    /// 调用超时、对端报错，或返回无法识别的 payload 时返回跳过原因。
     pub async fn recall(
         &self,
         query: &str,
@@ -549,6 +565,10 @@ impl McpMemoryClient {
     /// - 角色不合法时对端抛错，`call_tool` 已因 `is_error` 返回 `Err`。
     ///   若旧进程仍把 `denied by min_role` 当成功字符串返回，这里继续当成 `Err`；
     /// - 其它 ⇒ `Ok(原文)`（保守透传，不猜）。
+    ///
+    /// # Errors
+    ///
+    /// 调用超时、角色闸门拒绝、跨境策略拒绝，或对端报错时返回跳过原因。
     pub async fn remember(
         &self,
         content: &str,
@@ -594,6 +614,10 @@ impl McpMemoryClient {
     ///
     /// 对端在删不到时返回 `"<id> not found"`（**不是错误**），所以这里用
     /// `Ok(false)` 表达「没删到」，只有调用失败才 `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 调用超时、角色不足或对端报错时返回跳过原因。
     pub async fn forget(&self, memory_id: &str, actor_role: Option<&str>) -> MemoryResult<bool> {
         let mut args = serde_json::Map::new();
         args.insert(
@@ -621,6 +645,10 @@ impl McpMemoryClient {
     ///
     /// `actor_role` 的传递规则与 [`Self::forget`] 相同。操作者进程的
     /// `participant` 默认值不够，调用方要显式传 `steward`。
+    ///
+    /// # Errors
+    ///
+    /// 调用超时、角色不足或对端报错时返回跳过原因。
     pub async fn consolidate(&self, actor_role: Option<&str>) -> MemoryResult<serde_json::Value> {
         let mut args = serde_json::Map::new();
         if let Some(role) = actor_role.map(str::trim).filter(|s| !s.is_empty()) {

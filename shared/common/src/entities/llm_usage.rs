@@ -3,29 +3,42 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `llm_usage` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "llm_usage")]
 pub struct Model {
+    /// `llm_usage.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `llm_usage.user_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_id: Option<String>,
+    /// `llm_usage.provider` 列。
     #[sea_orm(column_type = "Text")]
     pub provider: String,
+    /// `llm_usage.model` 列。
     #[sea_orm(column_type = "Text")]
     pub model: String,
+    /// `llm_usage.tokens_in` 列。
     pub tokens_in: Option<i32>,
+    /// `llm_usage.tokens_out` 列。
     pub tokens_out: Option<i32>,
+    /// `llm_usage.cost_yuan` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub cost_yuan: Option<f64>,
+    /// `llm_usage.latency_ms` 列。
     pub latency_ms: Option<i32>,
+    /// `llm_usage.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `llm_usage.error` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,
+    /// `llm_usage.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `llm_usage` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

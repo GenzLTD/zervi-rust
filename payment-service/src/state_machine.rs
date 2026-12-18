@@ -34,30 +34,50 @@ use thiserror::Error;
 /// 15 种 notificationType 全集（Apple 官方）。
 pub mod notification_type {
     // —— 落状态机 ——
+    /// 首次订阅通知。
     pub const SUBSCRIBED: &str = "SUBSCRIBED";
+    /// 续期成功通知。
     pub const DID_RENEW: &str = "DID_RENEW";
+    /// 续期失败通知。
     pub const DID_FAIL_TO_RENEW: &str = "DID_FAIL_TO_RENEW";
+    /// 自动续期开关变更。
     pub const DID_CHANGE_RENEWAL_STATUS: &str = "DID_CHANGE_RENEWAL_STATUS";
+    /// 续期商品偏好变更。
     pub const DID_CHANGE_RENEWAL_PREF: &str = "DID_CHANGE_RENEWAL_PREF";
+    /// 宽限期结束。
     pub const GRACE_PERIOD_EXPIRED: &str = "GRACE_PERIOD_EXPIRED";
+    /// 订阅已过期。
     pub const EXPIRED: &str = "EXPIRED";
+    /// 退款通知。
     pub const REFUND: &str = "REFUND";
+    /// 撤销通知。
     pub const REVOKE: &str = "REVOKE";
     // —— 仅 ACK ——
+    /// 仅 ACK 的续期相关通知。
     pub const RENEWAL: &str = "RENEWAL";
+    /// 消耗型请求，仅 ACK。
     pub const CONSUMPTION_REQUEST: &str = "CONSUMPTION_REQUEST";
+    /// 优惠兑换，仅 ACK。
     pub const OFFER_REDEEMED: &str = "OFFER_REDEEMED";
+    /// 涨价通知，仅 ACK。
     pub const PRICE_INCREASE: &str = "PRICE_INCREASE";
+    /// 退款拒绝，仅 ACK。
     pub const REFUND_DECLINED: &str = "REFUND_DECLINED";
+    /// 退款撤销，仅 ACK。
     pub const REFUND_REVERSED: &str = "REFUND_REVERSED";
+    /// Apple 测试通知。
     pub const TEST: &str = "TEST";
 }
 
 /// `iap_subscriptions.status` 值域（与 schema_v0.1.sql 的 CHECK 对齐）。
 pub mod sub_status {
+    /// 订阅有效。
     pub const ACTIVE: &str = "active";
+    /// 库内宽限期状态。
     pub const GRACE: &str = "grace";
+    /// 订阅已过期。
     pub const EXPIRED: &str = "expired";
+    /// 订阅已撤销。
     pub const REVOKED: &str = "revoked";
 }
 
@@ -72,12 +92,16 @@ pub fn tier_for_product(product_id: &str) -> Option<&'static str> {
 }
 
 #[derive(Debug, Error)]
+/// 状态机无法产出动作时的错误。
 pub enum StateMachineError {
     #[error("transaction missing expires_date for activation")]
+    /// 激活缺少 expires_date。
     MissingExpires,
     #[error("GRACE_PERIOD subtype but renewal info lacks grace_period_expires_date")]
+    /// 宽限期通知缺少 grace_period_expires_date。
     MissingGracePeriod,
     #[error("unknown product_id (tier mapping missing): {0}")]
+    /// product_id 没有 tier 映射。
     UnknownProduct(String),
 }
 
@@ -86,36 +110,55 @@ pub enum StateMachineError {
 pub enum SubscriptionAction {
     /// 进入/保持 active。DID_RENEW、UPGRADE 走这条。
     Activate {
+        /// 映射后的会员档。
         tier: String,
+        /// 过期时间，毫秒。
         expires_at_ms: i64,
+        /// 是否自动续期。
         auto_renew: bool,
         /// PURCHASED / FAMILY_SHARED（家庭共享下 user_id 多映射由落库层处理）
         in_app_ownership_type: Option<String>,
     },
     /// 进入宽限期，权益保持（Apple 仍在尝试扣款）。
     EnterGrace {
+        /// 映射后的会员档。
         tier: String,
+        /// 过期时间，毫秒。
         expires_at_ms: i64,
+        /// 宽限期截止，毫秒。
         grace_period_expires_at_ms: i64,
     },
     /// 过期降级。reason 为 Apple subtype 留痕。
-    Expire { reason: Option<String> },
+    Expire {
+        /// 过期原因，来自 Apple subtype。
+        reason: Option<String>,
+    },
     /// 退款/撤销，立即降级（`UPDATE users SET tier='free'`）。
     Revoke {
+        /// Apple 撤销原因。
         revocation_reason: Option<String>,
+        /// 撤销时间，毫秒。
         revocation_date_ms: Option<i64>,
     },
     /// 仅元数据变更（auto_renew 开关），订阅状态与 tier 不动。
-    UpdateRenewal { auto_renew: bool },
+    UpdateRenewal {
+        /// 是否自动续期。
+        auto_renew: bool,
+    },
     /// 无需处理，回 200 即可。
     AckOnly,
 }
 
 #[derive(Debug, Clone, PartialEq)]
+/// 一次通知对应的状态转移结果。
 pub struct StateTransition {
+    /// Apple notificationType。
     pub notification_type: String,
+    /// Apple subtype；部分通知缺失。
     pub subtype: Option<String>,
+    /// Sandbox 或 Production。
     pub environment: String,
+    /// 落库层要执行的动作。
     pub action: SubscriptionAction,
     /// Apple 未来新增类型时为 true：仍 ACK，但日志需告警人工跟进。
     pub unknown_type: bool,
@@ -125,6 +168,10 @@ pub struct StateTransition {
 ///
 /// 参数：外层通知的 type/subtype + 验签后的内层交易/续期信息。
 /// `renewal` 在 TEST 等通知下可能为 None。
+///
+/// # Errors
+///
+/// 激活缺过期时间、宽限期缺截止时间，或 `product_id` 无法映射 tier 时返回错误。
 pub fn transition(
     notification_type: &str,
     subtype: Option<&str>,

@@ -3,36 +3,52 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `trust_attestations` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "trust_attestations")]
 pub struct Model {
+    /// `trust_attestations.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `trust_attestations.candidate_id` 列。
     #[sea_orm(column_type = "Text")]
     pub candidate_id: String,
+    /// `trust_attestations.claim_type` 列。
     #[sea_orm(column_type = "Text")]
     pub claim_type: String,
+    /// `trust_attestations.claim_statement` 列。
     #[sea_orm(column_type = "Text")]
     pub claim_statement: String,
+    /// `trust_attestations.evidence_type` 列。
     #[sea_orm(column_type = "Text")]
     pub evidence_type: String,
+    /// `trust_attestations.evidence_refs` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub evidence_refs: Option<String>,
+    /// `trust_attestations.verification_status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub verification_status: Option<String>,
+    /// `trust_attestations.confidence_score` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub confidence_score: Option<f64>,
+    /// `trust_attestations.generated_by` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub generated_by: Option<String>,
+    /// `trust_attestations.signature` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub signature: Option<String>,
+    /// `trust_attestations.expires_at` 列。
     pub expires_at: Option<DateTimeWithTimeZone>,
+    /// `trust_attestations.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `trust_attestations.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `trust_attestations` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::CandidateId",

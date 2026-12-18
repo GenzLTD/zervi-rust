@@ -3,22 +3,31 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `boost_consumptions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "boost_consumptions")]
 pub struct Model {
+    /// `boost_consumptions.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `boost_consumptions.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `boost_consumptions.boost_pack_id` 列。
     pub boost_pack_id: i32,
+    /// `boost_consumptions.resource` 列。
     #[sea_orm(column_type = "Text")]
     pub resource: String,
+    /// `boost_consumptions.credits_consumed` 列。
     pub credits_consumed: Option<i32>,
+    /// `boost_consumptions.consumed_at` 列。
     pub consumed_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `boost_consumptions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `BoostPacks`。
     #[sea_orm(
         belongs_to = "super::boost_packs::Entity",
         from = "Column::BoostPackId",
@@ -27,6 +36,7 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     BoostPacks,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

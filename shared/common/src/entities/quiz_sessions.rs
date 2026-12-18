@@ -3,33 +3,49 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `quiz_sessions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "quiz_sessions")]
 pub struct Model {
+    /// `quiz_sessions.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `quiz_sessions.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `quiz_sessions.questions_json` 列。
     #[sea_orm(column_type = "Text")]
     pub questions_json: String,
+    /// `quiz_sessions.current_index` 列。
     pub current_index: i32,
+    /// `quiz_sessions.answers_json` 列。
     #[sea_orm(column_type = "Text")]
     pub answers_json: String,
+    /// `quiz_sessions.total_score` 列。
     pub total_score: i32,
+    /// `quiz_sessions.total_questions` 列。
     pub total_questions: i32,
+    /// `quiz_sessions.correct_count` 列。
     pub correct_count: i32,
+    /// `quiz_sessions.status` 列。
     #[sea_orm(column_type = "Text")]
     pub status: String,
+    /// `quiz_sessions.result_type` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub result_type: Option<String>,
+    /// `quiz_sessions.insights_json` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub insights_json: Option<String>,
+    /// `quiz_sessions.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
+    /// `quiz_sessions.completed_at` 列。
     pub completed_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `quiz_sessions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

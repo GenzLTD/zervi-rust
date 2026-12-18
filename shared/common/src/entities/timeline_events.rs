@@ -3,47 +3,69 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `timeline_events` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "timeline_events")]
 pub struct Model {
+    /// `timeline_events.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `timeline_events.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `timeline_events.event_kind` 列。
     #[sea_orm(column_type = "Text")]
     pub event_kind: String,
+    /// `timeline_events.occurred_at` 列。
     pub occurred_at: DateTimeWithTimeZone,
+    /// `timeline_events.recorded_at` 列。
     pub recorded_at: DateTimeWithTimeZone,
+    /// `timeline_events.source_system` 列。
     #[sea_orm(column_type = "Text")]
     pub source_system: String,
+    /// `timeline_events.source_ref` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub source_ref: Option<String>,
+    /// `timeline_events.title` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub title: Option<String>,
+    /// `timeline_events.summary` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub summary: Option<String>,
+    /// `timeline_events.payload_json` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub payload_json: Option<String>,
+    /// `timeline_events.signal_quality` 列。
     #[sea_orm(column_type = "Text")]
     pub signal_quality: String,
+    /// `timeline_events.confidence` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub confidence: Option<f64>,
+    /// `timeline_events.weight_role` 列。
     #[sea_orm(column_type = "Text")]
     pub weight_role: String,
+    /// `timeline_events.visibility` 列。
     #[sea_orm(column_type = "Text")]
     pub visibility: String,
+    /// `timeline_events.consent_scope` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub consent_scope: Option<String>,
+    /// `timeline_events.status` 列。
     #[sea_orm(column_type = "Text")]
     pub status: String,
+    /// `timeline_events.superseded_by` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub superseded_by: Option<String>,
+    /// `timeline_events.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `timeline_events.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `timeline_events` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

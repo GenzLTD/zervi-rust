@@ -43,28 +43,45 @@ use x509_parser::prelude::FromDer;
 // ============================================================
 
 #[derive(Debug, Error)]
+/// JWS 验签或解码错误。
 pub enum JwsError {
     #[error("malformed JWS: expected exactly 3 dot-separated segments")]
+    /// JWS 不是恰好三段。
     Malformed,
     #[error("header alg must be ES256, got {0:?}")]
+    /// header.alg 不是 ES256。
     UnsupportedAlg(String),
     #[error("x5c chain must contain at least [leaf, intermediate]")]
+    /// x5c 证书链不足两级。
     MissingChain,
     #[error("pinned root CA required: set APPLE_ROOT_CA_PEM or provide certs/AppleRootCA-G3.crt")]
+    /// 未配置 pinned Apple Root CA。
     RootNotConfigured,
     #[error("x5c embedded root fingerprint mismatch: pinned={pinned}, got={embedded}")]
-    RootFingerprintMismatch { pinned: String, embedded: String },
+    /// 内嵌根证书指纹与 pin 不一致。
+    RootFingerprintMismatch {
+        /// 本地 pin 的根证书指纹。
+        pinned: String,
+        /// JWS 内嵌根证书指纹。
+        embedded: String,
+    },
     #[error("certificate chain signature invalid: {0}")]
+    /// 证书链签名无效。
     ChainInvalid(String),
     #[error("ES256 signature verification failed")]
+    /// ES256 签名校验失败。
     BadSignature,
     #[error("leaf public key is not an ECDSA P-256 key (65-byte uncompressed point)")]
+    /// 叶子证书公钥不是 P-256。
     NotP256,
     #[error("payload decode failed: {0}")]
+    /// payload JSON 解码失败。
     PayloadDecode(String),
     #[error("base64 decode failed: {0}")]
+    /// Base64 解码失败。
     Base64(String),
     #[error("x509 parse failed: {0}")]
+    /// X.509 证书解析失败。
     X509(String),
 }
 
@@ -105,22 +122,34 @@ struct JwsHeader {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecodedNotification {
+    /// Apple notificationType。
     pub notification_type: String,
     #[serde(default)]
+    /// Apple subtype；部分通知缺失。
     pub subtype: Option<String>,
+    /// 通知 UUID，用作幂等键。
     pub notification_uuid: String,
+    /// 通知版本，当前为 2.0。
     pub version: String, // "2.0"
+    /// 签名时间，毫秒时间戳。
     pub signed_date: i64,
+    /// 通知数据，含内层 JWS。
     pub data: NotificationData,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+/// 通知 data 字段。
 pub struct NotificationData {
+    /// App Apple ID；部分响应可能缺失。
     pub app_apple_id: i64,
+    /// 应用 Bundle ID。
     pub bundle_id: String,
+    /// 应用版本。
     pub bundle_version: String,
+    /// Sandbox 或 Production。
     pub environment: String, // "Sandbox" | "Production"
+    /// 内层交易 JWS。
     pub signed_transaction_info: String,
     /// 部分通知（如 TEST）可能缺失，解码方需判空。
     #[serde(default)]
@@ -132,20 +161,31 @@ pub struct NotificationData {
 // ============================================================
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+/// 验签后的交易内层载荷。
 pub struct TransactionInfo {
+    /// 本次交易 ID。
     pub transaction_id: String,
+    /// 原始交易 ID。
     pub original_transaction_id: String,
     #[serde(default)]
+    /// Web order line item ID。
     pub web_order_line_item_id: Option<String>,
+    /// 应用 Bundle ID。
     pub bundle_id: String,
+    /// IAP 商品 ID。
     pub product_id: String,
     #[serde(default)]
+    /// 订阅组 ID。
     pub subscription_group_identifier: Option<String>,
+    /// 购买时间，毫秒时间戳。
     pub purchase_date: i64,
+    /// 原始购买时间，毫秒时间戳。
     pub original_purchase_date: i64,
     #[serde(default)]
+    /// 过期时间，毫秒时间戳。
     pub expires_date: Option<i64>,
     #[serde(default)]
+    /// 购买数量。
     pub quantity: Option<i32>,
     /// "Auto-Renewable Subscription" | "Consumable" | "Non-Consumable" | ...
     #[serde(rename = "type", default)]
@@ -156,21 +196,27 @@ pub struct TransactionInfo {
     /// "PURCHASED" | "FAMILY_SHARED"
     #[serde(default)]
     pub in_app_ownership_type: Option<String>,
+    /// 签名时间，毫秒时间戳。
     pub signed_date: i64,
+    /// Sandbox 或 Production。
     pub environment: String,
     #[serde(default)]
+    /// 撤销时间，毫秒时间戳。
     pub revocation_date: Option<i64>,
     /// Apple revocationReason 原值（"REFUNDED_DUE_TO_ISSUE" 等）留痕。
     #[serde(default)]
     pub revocation_reason: Option<String>,
     #[serde(default)]
+    /// 优惠类型。
     pub offer_type: Option<i32>,
     #[serde(default)]
+    /// 优惠标识。
     pub offer_identifier: Option<String>,
     /// milliunits（千分之一货币单位），如 $5.99 = 5990。
     #[serde(default)]
     pub price: Option<i64>,
     #[serde(default)]
+    /// 货币代码。
     pub currency: Option<String>,
 }
 
@@ -179,23 +225,32 @@ pub struct TransactionInfo {
 // ============================================================
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+/// 验签后的续期信息。
 pub struct RenewalInfo {
+    /// 原始交易 ID。
     pub original_transaction_id: String,
     #[serde(default)]
+    /// 下次续期商品 ID。
     pub auto_renew_product_id: Option<String>,
+    /// IAP 商品 ID。
     pub product_id: String,
     /// 1 = 自动续期开启, 0 = 用户已关闭
     pub auto_renew_status: i32,
     #[serde(default)]
+    /// 过期意图代码。
     pub expiration_intent: Option<i32>,
     #[serde(default)]
+    /// 是否处于扣款重试期。
     pub is_in_billing_retry_period: Option<bool>,
     /// 宽限期截止（DID_FAIL_TO_RENEW + GRACE_PERIOD 的核心字段）。
     #[serde(default)]
     pub grace_period_expires_date: Option<i64>,
+    /// 签名时间，毫秒时间戳。
     pub signed_date: i64,
+    /// Sandbox 或 Production。
     pub environment: String,
     #[serde(default)]
+    /// 涨价同意状态。
     pub price_increase_status: Option<i32>,
 }
 
@@ -212,6 +267,10 @@ pub struct JwsVerifier {
 
 impl JwsVerifier {
     /// 从 PEM 加载 pinned Apple Root CA（生产：`APPLE_ROOT_CA_PEM` 环境变量）。
+    ///
+    /// # Errors
+    ///
+    /// PEM 无法解码、证书为空或无法解析时返回错误。
     pub fn from_pem(pem: &str) -> Result<Self, JwsError> {
         let der = pem_to_der(pem)?;
         if der.is_empty() {
@@ -226,6 +285,10 @@ impl JwsVerifier {
     }
 
     /// 从 `APPLE_ROOT_CA_PEM` 环境变量或 `certs/AppleRootCA-G3.crt` 文件加载。
+    ///
+    /// # Errors
+    ///
+    /// 根证书未配置或无法解析时返回错误。
     pub fn from_env() -> Result<Self, JwsError> {
         if let Ok(pem) = std::env::var("APPLE_ROOT_CA_PEM") {
             if !pem.trim().is_empty() {
@@ -239,6 +302,10 @@ impl JwsVerifier {
     }
 
     /// 验签 + 解码外层通知（webhook 入口的第一步）。
+    ///
+    /// # Errors
+    ///
+    /// JWS 结构、算法、证书链、签名或 payload 无效时返回错误。
     pub fn decode_notification(
         &self,
         signed_payload: &str,
@@ -247,11 +314,19 @@ impl JwsVerifier {
     }
 
     /// 验签 + 解码内层 `signedTransactionInfo`。
+    ///
+    /// # Errors
+    ///
+    /// JWS 结构、算法、证书链、签名或 payload 无效时返回错误。
     pub fn decode_transaction(&self, signed_info: &str) -> Result<TransactionInfo, JwsError> {
         self.verify_and_decode(signed_info)
     }
 
     /// 验签 + 解码内层 `signedRenewalInfo`。
+    ///
+    /// # Errors
+    ///
+    /// JWS 结构、算法、证书链、签名或 payload 无效时返回错误。
     pub fn decode_renewal_info(&self, signed_info: &str) -> Result<RenewalInfo, JwsError> {
         self.verify_and_decode(signed_info)
     }

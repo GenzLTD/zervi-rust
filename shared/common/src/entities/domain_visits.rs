@@ -3,27 +3,38 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `domain_visits` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "domain_visits")]
 pub struct Model {
+    /// `domain_visits.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `domain_visits.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `domain_visits.session_id` 列。
     #[sea_orm(column_type = "Text")]
     pub session_id: String,
+    /// `domain_visits.domain` 列。
     #[sea_orm(column_type = "Text")]
     pub domain: String,
+    /// `domain_visits.previous_domain` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub previous_domain: Option<String>,
+    /// `domain_visits.interaction_level` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub interaction_level: Option<String>,
+    /// `domain_visits.echo_triggered` 列。
     pub echo_triggered: i32,
+    /// `domain_visits.entered_at` 列。
     pub entered_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `domain_visits` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `NarrativeSessions`。
     #[sea_orm(
         belongs_to = "super::narrative_sessions::Entity",
         from = "Column::SessionId",
@@ -32,6 +43,7 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     NarrativeSessions,
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

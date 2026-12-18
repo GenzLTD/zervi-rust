@@ -29,6 +29,11 @@ fn parent(scope: &str) -> Option<&'static str> {
     }
 }
 
+/// 要求当前用户已授权 `scope`。
+///
+/// # Errors
+///
+/// 未授权时返回 403 `consent_required`；数据库失败时返回 500。二者都是装箱 [`Response`]。
 pub async fn require_consent(
     state: &AppState,
     principal: &Principal,
