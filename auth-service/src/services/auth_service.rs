@@ -8,10 +8,7 @@ use crate::{
         LoginByCodeRequest, LoginByPasswordRequest, LoginResponse, RegisterRequest,
         SendCodeRequest, SendCodeResponse, UserInfo,
     },
-    models::{
-        user::{self, Entity as User, UserRole, UserStatus},
-        UserModel,
-    },
+    models::user::{self, Entity as User, UserRole, UserStatus},
     utils::{
         error::{AppError, Result},
         jwt::JwtService,

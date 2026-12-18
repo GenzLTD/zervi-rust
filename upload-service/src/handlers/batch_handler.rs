@@ -55,8 +55,8 @@ pub async fn batch_upload_and_parse(
     // 批量处理
     let result = UploadService::batch_upload_with_processing(
         &state.db,
-        &*state.storage,
-        &*state.processor,
+        &state.storage,
+        &state.processor,
         claims.sub,
         files,
     )

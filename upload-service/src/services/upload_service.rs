@@ -539,7 +539,7 @@ impl UploadService {
         parsed_document::Entity::insert(parsed_model)
             .exec(db)
             .await
-            .map_err(|e| AppError::DatabaseError(e))?;
+            .map_err(AppError::DatabaseError)?;
 
         tracing::info!("✅ 解析文本已保存");
 
@@ -574,7 +574,7 @@ impl UploadService {
             resume_info::Entity::insert(resume_info_model)
                 .exec(db)
                 .await
-                .map_err(|e| AppError::DatabaseError(e))?;
+                .map_err(AppError::DatabaseError)?;
 
             tracing::info!(
                 "✅ 诗人档案信息已保存: 姓名={:?}, 朝代={:?}, 作品数={}",
@@ -611,7 +611,7 @@ impl UploadService {
             resume_info::Entity::insert(resume_info_model)
                 .exec(db)
                 .await
-                .map_err(|e| AppError::DatabaseError(e))?;
+                .map_err(AppError::DatabaseError)?;
 
             tracing::info!(
                 "✅ 简历信息已保存: 姓名={:?}, 技能数={}",

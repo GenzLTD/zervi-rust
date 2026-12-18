@@ -47,7 +47,7 @@ impl PdfParser {
         let mut text = String::new();
         let pages = doc.get_pages();
 
-        for (page_num, _) in pages.iter() {
+        for page_num in pages.keys() {
             if let Ok(page_text) = doc.extract_text(&[*page_num]) {
                 text.push_str(&page_text);
                 text.push('\n');
@@ -209,7 +209,7 @@ impl PdfParser {
                 }
             }
 
-            text.push_str("\n");
+            text.push('\n');
         }
 
         let duration = start.elapsed();
@@ -398,20 +398,17 @@ impl PdfParser {
 
         // 遍历文档内容
         for child in &doc.document.children {
-            match child {
-                docx_rs::DocumentChild::Paragraph(para) => {
-                    for child in &para.children {
-                        if let docx_rs::ParagraphChild::Run(run) = child {
-                            for child in &run.children {
-                                if let docx_rs::RunChild::Text(t) = child {
-                                    text.push_str(&t.text);
-                                }
+            if let docx_rs::DocumentChild::Paragraph(para) = child {
+                for child in &para.children {
+                    if let docx_rs::ParagraphChild::Run(run) = child {
+                        for child in &run.children {
+                            if let docx_rs::RunChild::Text(t) = child {
+                                text.push_str(&t.text);
                             }
                         }
                     }
-                    text.push('\n');
                 }
-                _ => {}
+                text.push('\n');
             }
         }
 

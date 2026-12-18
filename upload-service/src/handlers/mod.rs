@@ -53,7 +53,7 @@ pub async fn upload_single(
             .map(|v| v.trim().eq_ignore_ascii_case("off"))
             .unwrap_or(false);
 
-    while let Some(field) = multipart
+    if let Some(field) = multipart
         .next_field()
         .await
         .map_err(|e| AppError::BadRequest(format!("解析上传数据失败: {}", e)))?
@@ -84,7 +84,7 @@ pub async fn upload_single(
         // 1. 先上传文件
         let upload_record = UploadService::upload_file(
             &state.db,
-            &*state.storage,
+            &state.storage,
             claims.sub.clone(),
             file_name.clone(),
             data,
@@ -344,7 +344,7 @@ pub async fn list_uploads(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
 ) -> Result<ApiResponse<Vec<UploadListItem>>> {
-    let uploads = UploadService::list_user_uploads(&state.db, &*state.storage, &claims.sub).await?;
+    let uploads = UploadService::list_user_uploads(&state.db, &state.storage, &claims.sub).await?;
 
     Ok(ApiResponse::success(uploads))
 }
@@ -356,7 +356,7 @@ pub async fn get_upload(
     Path(file_id): Path<String>,
 ) -> Result<ApiResponse<UploadDetail>> {
     let detail =
-        UploadService::get_upload_detail(&state.db, &*state.storage, &file_id, &claims.sub).await?;
+        UploadService::get_upload_detail(&state.db, &state.storage, &file_id, &claims.sub).await?;
 
     Ok(ApiResponse::success(detail))
 }
@@ -367,7 +367,7 @@ pub async fn delete_upload(
     Extension(claims): Extension<Claims>,
     Path(file_id): Path<String>,
 ) -> Result<ApiResponse<String>> {
-    UploadService::delete_file(&state.db, &*state.storage, &file_id, &claims.sub).await?;
+    UploadService::delete_file(&state.db, &state.storage, &file_id, &claims.sub).await?;
 
     Ok(ApiResponse::success_with_message(
         "删除成功".to_string(),
