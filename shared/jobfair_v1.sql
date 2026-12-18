@@ -84,9 +84,13 @@ CREATE TABLE IF NOT EXISTS feedback (
 );
 
 -- 求职会话：打开匹配才 active，离开后 ended。静默期即使同意还在也不读简历。
+-- last_seen 用于空闲 TTL（24h 无访问视为自动结束），见 job-service jobfair.rs。
 CREATE TABLE IF NOT EXISTS seeking_sessions (
     user_id    text PRIMARY KEY REFERENCES users (id),
     status     text NOT NULL,
     started_at timestamptz NOT NULL DEFAULT now(),
-    ended_at   timestamptz
+    ended_at   timestamptz,
+    last_seen  timestamptz NOT NULL DEFAULT now()
 );
+-- 已建过表的本地库补列（幂等）。
+ALTER TABLE seeking_sessions ADD COLUMN IF NOT EXISTS last_seen timestamptz NOT NULL DEFAULT now();
