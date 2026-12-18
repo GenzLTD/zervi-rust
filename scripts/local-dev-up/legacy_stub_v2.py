@@ -127,7 +127,7 @@ class Store:
             ids[scope] = cid
             # jobseeker_core 包：与 Flask 一样展开几个子 scope（最小集）
             if scope == "jobseeker_core":
-                for child in ("application_submit", "resume_parse", "jobs_match"):
+                for child in ("resume_parse", "jobs_match"):
                     if child not in scopes:
                         scopes.append(child)
                         ids[child] = f"stub-{uuid.uuid4().hex[:8]}"

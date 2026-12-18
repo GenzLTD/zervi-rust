@@ -76,6 +76,15 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
         Err(resp) => return resp,
     };
 
+    let purpose = if scope == "application_submit" {
+        "explicit".to_string()
+    } else {
+        payload
+            .purpose
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(scope.clone())
+    };
+
     let existing = sqlx::query(
         "SELECT id FROM consents
          WHERE user_id = $1 AND scope = $2 AND status = 'granted'
@@ -98,11 +107,19 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
         }
     };
     if let Some(consent_id) = existing_id {
+        if scope == "application_submit" {
+            let _ = sqlx::query(
+                "UPDATE consents SET purpose = 'explicit', updated_at = now()
+                 WHERE id = $1 AND (purpose IS NULL OR purpose NOT LIKE 'explicit%')",
+            )
+            .bind(&consent_id)
+            .execute(&db)
+            .await;
+        }
         return Json(json!({ "granted": true, "consent_id": consent_id })).into_response();
     }
 
     let id = uuid::Uuid::new_v4().to_string();
-    let purpose = payload.purpose.filter(|s| !s.trim().is_empty()).unwrap_or(scope.clone());
     let inserted = sqlx::query(
         "INSERT INTO consents
             (id, user_id, scope, purpose, status, granted_at, created_at, updated_at)
@@ -127,15 +144,66 @@ pub async fn grant(State(state): State<AppState>, req: Request) -> Response {
 
 async fn status_map(db: &sqlx::PgPool, user_id: &str) -> Result<Map<String, Value>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT scope FROM consents WHERE user_id = $1 AND status = 'granted'",
+        "SELECT scope, purpose FROM consents WHERE user_id = $1 AND status = 'granted'",
     )
     .bind(user_id)
     .fetch_all(db)
     .await?;
     let mut map = Map::new();
+    let mut core_granted = false;
     for row in rows {
         let scope: String = row.get("scope");
-        map.insert(scope, Value::Bool(true));
+        if scope == "jobseeker_core" {
+            core_granted = true;
+        }
+        let granted = if scope == "application_submit" {
+            let purpose: Option<String> = row.get("purpose");
+            application_purpose_counts(purpose.as_deref().unwrap_or(""))
+        } else {
+            true
+        };
+        map.insert(scope, Value::Bool(granted));
+    }
+    // 与 shared/common 的 require_consent 同步：兼容期 jobseeker_core 覆盖投递，
+    // 严格模式（ZERVI_REQUIRE_EXPLICIT_APPLICATION_CONSENT=1）只认显式授权。
+    if application_compat_grant(core_granted, explicit_application_required()) {
+        map.insert("application_submit".to_string(), Value::Bool(true));
     }
     Ok(map)
+}
+
+fn env_truthy(key: &str) -> bool {
+    matches!(
+        std::env::var(key).ok().as_deref(),
+        Some("1") | Some("true") | Some("TRUE")
+    )
+}
+
+fn explicit_application_required() -> bool {
+    env_truthy("ZERVI_REQUIRE_EXPLICIT_APPLICATION_CONSENT")
+}
+
+fn application_compat_grant(core_granted: bool, strict: bool) -> bool {
+    core_granted && !strict
+}
+
+fn application_purpose_counts(purpose: &str) -> bool {
+    let text = purpose.trim();
+    text == "explicit" || text.starts_with("explicit:")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{application_compat_grant, application_purpose_counts};
+
+    #[test]
+    fn application_submit_status_mirrors_compat_gate() {
+        assert!(application_compat_grant(true, false));
+        assert!(!application_compat_grant(true, true));
+        assert!(!application_compat_grant(false, false));
+        assert!(!application_compat_grant(false, true));
+        assert!(application_purpose_counts("explicit"));
+        assert!(application_purpose_counts("explicit:apply"));
+        assert!(!application_purpose_counts("application_submit"));
+    }
 }

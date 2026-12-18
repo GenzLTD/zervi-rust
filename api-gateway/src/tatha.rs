@@ -53,6 +53,7 @@ const ENV_JWT_SECRET: &str = "GATEWAY_JWT_SECRET";
 /// Supabase 原生 token 的 JWKS 地址（ADR-0012 D1.1 新增轨）
 const ENV_JWKS_URL: &str = "GATEWAY_JWKS_URL";
 /// 网关 → Tatha 的服务间凭据（替代用户 token，不透传）
+#[allow(dead_code)] // /v1/ask 已改由网关本地回答，Tatha 转发暂留
 const ENV_SERVICE_TOKEN: &str = "TATHA_SERVICE_TOKEN";
 /// 缺省订阅档位（Tatha 侧配额：free=3 / basic=20 / pro=9999 次 job_match）
 const ENV_DEFAULT_TIER: &str = "GATEWAY_DEFAULT_TIER";
@@ -475,6 +476,7 @@ pub(crate) async fn authenticate_and_stamp(
 }
 
 /// `POST /v1/ask` —— 校验后转发到 Tatha 主仓。
+#[allow(dead_code)] // /v1/ask 已改由网关本地回答，Tatha 转发暂留
 pub async fn ask(State(state): State<AppState>, mut req: Request) -> Response {
     // 1) 网关鉴权 + 身份头重写：与 /api/v1/slice/* 共用同一条通路
     let (uid, tier) = match authenticate_and_stamp(&mut req).await {

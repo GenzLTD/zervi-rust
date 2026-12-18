@@ -14,8 +14,8 @@ use axum::{
 };
 use common::entities::{documents, job_posts};
 use common::looma::{
-    consume_daily, fail, now_tz, require_tier, resolve_principal, AppState, AuthMode, Principal,
-    Resource,
+    consume_daily, fail, now_tz, require_consent, require_tier, resolve_principal, AppState,
+    AuthMode, Principal, Resource,
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set,
@@ -35,11 +35,33 @@ pub fn router(state: AppState) -> Router {
             "/v1/jobs/jd-deep-match",
             axum::routing::post(jd_deep_match),
         )
-        .route("/v1/jobs/search", get(search_jobs))
+        .route("/v1/jobs/search", get(crate::jobfair::search_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
+        .route("/v1/jobs/seeking/start", axum::routing::post(crate::jobfair::start_seeking))
+        .route("/v1/jobs/seeking/stop", axum::routing::post(crate::jobfair::stop_seeking))
+        .route("/v1/jobs/seeking/status", get(crate::jobfair::seeking_status))
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/:job_id", get(job_detail))
+        .route("/v1/companies", get(crate::jobfair::list_companies))
+        .route(
+            "/v1/companies/:company_id/jobs",
+            get(crate::jobfair::company_jobs),
+        )
+        .route(
+            "/v1/favorites",
+            axum::routing::post(crate::jobfair::toggle_favorite).get(crate::jobfair::list_favorites),
+        )
+        .route("/v1/appointments/sessions", get(crate::jobfair::list_sessions))
+        .route("/v1/appointments/mine", get(crate::jobfair::my_appointments))
+        .route(
+            "/v1/appointments",
+            axum::routing::post(crate::jobfair::book_appointment),
+        )
+        .route("/v1/resume/online", get(crate::jobfair::get_online_resume).put(crate::jobfair::put_online_resume))
+        .route("/v1/resume/score", axum::routing::post(crate::jobfair::score_resume))
+        .route("/v1/feedback", axum::routing::post(crate::jobfair::submit_feedback))
+        .route("/v1/service-records", get(crate::jobfair::list_service_records))
         .route("/v1/job-posts", axum::routing::post(create_post).get(list_posts))
         .route(
             "/v1/job-posts/:post_id",
@@ -53,55 +75,43 @@ async fn auth(state: &AppState, headers: &HeaderMap, mode: AuthMode) -> Result<P
     resolve_principal(state, headers, mode).await
 }
 
-async fn list_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let _ = auth(&state, &headers, AuthMode::Optional).await;
-    match load_jobs(&state).await {
-        Ok(jobs) => {
-            let total = jobs.len();
-            Json(json!({ "jobs": jobs, "total": total })).into_response()
-        }
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
-    }
-}
-
-#[derive(Deserialize)]
-struct SearchQuery {
-    #[serde(default)]
-    q: String,
-    #[serde(default)]
-    location: String,
-}
-
-async fn search_jobs(
+/// `/v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 都走招聘会 wire（scene/attendance/分页/计数）。
+/// 分页缺省对齐 106：page=1&page_size=50；整表拉取显式传 `all=1` 或 `page_size=0`
+/// （`/v1/jobs/search` 与 106 一致，忽略分页一次回全部命中）。
+async fn list_jobs(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(q): Query<SearchQuery>,
+    Query(q): Query<crate::jobfair::JobsWireQuery>,
 ) -> Response {
-    let _ = auth(&state, &headers, AuthMode::Optional).await;
-    let jobs = match load_jobs(&state).await {
-        Ok(j) => j,
-        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
-    };
-    let needle = q.q.trim().to_lowercase();
-    let loc = q.location.trim().to_lowercase();
-    if needle.is_empty() && loc.is_empty() {
-        let total = jobs.len();
-        return Json(json!({ "jobs": jobs, "total": total })).into_response();
-    }
-    let filtered: Vec<Value> = jobs
-        .into_iter()
-        .filter(|j| {
-            let blob = j.to_string().to_lowercase();
-            (needle.is_empty() || blob.contains(&needle))
-                && (loc.is_empty() || blob.contains(&loc))
-        })
-        .collect();
-    let total = filtered.len();
-    Json(json!({ "jobs": filtered, "total": total })).into_response()
+    crate::jobfair::list_jobs(State(state), headers, Query(q)).await
 }
 
-async fn recommend_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    list_jobs(State(state), headers).await
+#[derive(Deserialize, Default)]
+struct RecommendQuery {
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+/// `GET /v1/jobs/recommend`。只在求职会话里，用动作记录和 JD 需求出岗位。
+/// 不读简历，不写投递，不发面试。`limit` 缺省 10、上限 100。
+async fn recommend_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<RecommendQuery>,
+) -> Response {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
+        Ok(p) => p,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = require_consent(&state, &principal, "jobseeker_core").await {
+        return resp;
+    }
+    crate::jobfair::recommend_in_session(
+        &state,
+        &principal.user_id,
+        crate::jobfair::recommend_limit(q.limit),
+    )
+    .await
 }
 
 async fn job_detail(
@@ -166,10 +176,16 @@ async fn match_jobs(
     headers: HeaderMap,
     Json(body): Json<MatchBody>,
 ) -> Response {
-    let principal = match auth(&state, &headers, AuthMode::Optional).await {
+    let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
         Err(r) => return r,
     };
+    if let Err(r) = require_consent(&state, &principal, "job_match").await {
+        return r;
+    }
+    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+        return r;
+    }
     if body.resume_text.trim().len() < 20 {
         return fail(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -241,6 +257,13 @@ async fn jd_match(
             "unprocessable",
             "jd 内容不足以计算匹配",
         );
+    }
+    if let Err(r) = require_consent(&state, &principal, "job_match").await {
+        return r;
+    }
+    // 会话检查在取简历之前。静默期不查 documents 里的简历正文。
+    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+        return r;
     }
     // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404（不区分，防探测）。
     let resume_id = if !body.resume_id.trim().is_empty() {
@@ -464,6 +487,12 @@ async fn jd_deep_match(
         Ok(p) => p,
         Err(r) => return r,
     };
+    if let Err(r) = require_consent(&state, &principal, "job_match").await {
+        return r;
+    }
+    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+        return r;
+    }
     let Ok(match_id) = body.match_id.trim().parse::<i64>() else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "match_id required");
     };

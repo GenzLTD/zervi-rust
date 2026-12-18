@@ -20,7 +20,8 @@
 --   · 客户端 token 吊销（否则已签发的 JWT 在过期前仍可用）
 --
 -- 前置：policy 里的表名必须都真实存在（EXECUTE 不支持缺表），
---       所以 resume_blacklist_v0.1.sql 这类新增表 DDL 要先于本文件执行。
+--       所以 resume_blacklist_v0.1.sql / jobfair_v1.sql 这类新增表 DDL
+--       要先于本文件执行。
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -57,6 +58,18 @@ AS $fn$
     -- 即便漏跑本行，删 users 时也不会报外键违例；列入 policy 是为了 preview 能看见行数、
     -- 且 behavior 与其他用户数据一致（先删行，再删 users）。
     ('resume_blacklist',        'user_id',        'D'),
+
+    -- 招聘会求职者面（shared/jobfair_v1.sql）。这六张表都裸引用 users(id)（NO ACTION），
+    -- 漏跑任何一行都会让末步 DELETE FROM users 直接报外键违例。
+    -- appointment_sessions（场次目录）与 companies（企业目录）是按用户无关的共享目录，
+    -- 不在本清单内；feedback.user_id 可空但仍按"行属于该用户"删。
+    ('favorites',               'user_id',        'D'),
+    ('online_resumes',          'user_id',        'D'),
+    ('appointment_records',     'user_id',        'D'),
+    ('service_records',         'user_id',        'D'),
+    ('feedback',                'user_id',        'D'),
+    -- 求职会话（active/ended 行都会留在这里）漏删会让删号外键失败。
+    ('seeking_sessions',        'user_id',        'D'),
 
     -- 企业侧
     ('job_posts',               'user_id',        'D'),

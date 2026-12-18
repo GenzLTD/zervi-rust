@@ -10,7 +10,7 @@
 > ① 自定义编译条件启动参数 `?devGateway=http%3A%2F%2F<栈主机IP>%3A3333`；
 > ② 开发者工具 Console：`wx.setStorageSync('looma_dev_gateway', 'http://<栈主机IP>:3333')`。
 > 清除：`wx.removeStorageSync('looma_dev_gateway')` 后重编译，回落生产源 `https://api.szbolent.com`。
-> 源码里 `LOCAL_GATEWAY_ORIGIN` 恒为回环占位 `http://127.0.0.1:3333`，`USE_LOCAL_GATEWAY` 在无注入时恒 `false`；`config.test.ts` 已钉死源码不得出现具体 LAN IP。
+> 源码里 `LOCAL_GATEWAY_ORIGIN` 恒为回环占位 `http://127.0.0.1:5200`。本文件的 `:3333` 只用于显式终端机联调。`USE_LOCAL_GATEWAY` 在无注入时恒 `false`；`config.test.ts` 已钉死源码不得出现具体 LAN IP。
 
 2026-11-12 日间只 Surface 参与：它按 `beta_free` → `beta_supporter` → `beta_pro` → `beta_admin` 逐个切换，核对 `…0001` 到 `…0004`。另外三台今天不登录。名册本身不改。
 
