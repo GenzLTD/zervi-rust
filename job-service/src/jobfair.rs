@@ -1336,34 +1336,36 @@ fn session_label_of(date: &str, time_slot: &str, venue: &str) -> String {
         .join(" ")
 }
 
-/// 预约记录 wire（小程序 appointment/index.ts 只看 `record` 里的
-/// `session_label` / `venue` / `submitted_at` / `role` / `name`，鸿蒙与 107 另有 snake/camel 两种）。
-fn appointment_record_json(
-    id: &str,
-    role: &str,
-    name: &str,
-    session_id: &str,
-    venue: &str,
-    date: &str,
-    time_slot: &str,
-    submitted_at: &str,
-) -> Value {
-    let label = session_label_of(date, time_slot, venue);
+/// 预约记录 wire 字段。小程序 appointment/index.ts 只看 `record` 里的
+/// `session_label` / `venue` / `submitted_at` / `role` / `name`，鸿蒙与 107 另有 snake/camel 两种。
+struct AppointmentRecord<'a> {
+    id: &'a str,
+    role: &'a str,
+    name: &'a str,
+    session_id: &'a str,
+    venue: &'a str,
+    date: &'a str,
+    time_slot: &'a str,
+    submitted_at: &'a str,
+}
+
+fn appointment_record_json(fields: AppointmentRecord<'_>) -> Value {
+    let label = session_label_of(fields.date, fields.time_slot, fields.venue);
     json!({
-        "id": id,
-        "role": role,
-        "name": name,
-        "session_id": session_id,
-        "sessionId": session_id,
+        "id": fields.id,
+        "role": fields.role,
+        "name": fields.name,
+        "session_id": fields.session_id,
+        "sessionId": fields.session_id,
         "session_label": label,
         "sessionLabel": label,
-        "venue": venue,
-        "session_venue": venue,
-        "date": date,
-        "time_slot": time_slot,
-        "timeSlot": time_slot,
-        "submitted_at": submitted_at,
-        "submittedAt": submitted_at,
+        "venue": fields.venue,
+        "session_venue": fields.venue,
+        "date": fields.date,
+        "time_slot": fields.time_slot,
+        "timeSlot": fields.time_slot,
+        "submitted_at": fields.submitted_at,
+        "submittedAt": fields.submitted_at,
     })
 }
 
@@ -1433,16 +1435,16 @@ pub(crate) async fn book_appointment(
     )
     .await
     {
-        let record = appointment_record_json(
-            &text(&existing, "id"),
-            &text(&existing, "role"),
-            &text(&existing, "name"),
+        let record = appointment_record_json(AppointmentRecord {
+            id: &text(&existing, "id"),
+            role: &text(&existing, "role"),
+            name: &text(&existing, "name"),
             session_id,
-            &venue,
-            &date,
-            &time_slot,
-            &text(&existing, "submitted_at"),
-        );
+            venue: &venue,
+            date: &date,
+            time_slot: &time_slot,
+            submitted_at: &text(&existing, "submitted_at"),
+        });
         return Json(json!({ "record": record, "already_booked": true })).into_response();
     }
     let status = text(&session, "status");
@@ -1529,16 +1531,16 @@ pub(crate) async fn book_appointment(
     .flatten()
     .map(|r| text(&r, "submitted_at"))
     .unwrap_or_default();
-    let record = appointment_record_json(
-        &record_id,
+    let record = appointment_record_json(AppointmentRecord {
+        id: &record_id,
         role,
         name,
         session_id,
-        &venue,
-        &date,
-        &time_slot,
-        &submitted_at,
-    );
+        venue: &venue,
+        date: &date,
+        time_slot: &time_slot,
+        submitted_at: &submitted_at,
+    });
     (
         StatusCode::CREATED,
         Json(json!({
@@ -1572,16 +1574,16 @@ pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) 
     let appointments: Vec<Value> = rows
         .iter()
         .map(|row| {
-            let mut record = appointment_record_json(
-                &text(row, "id"),
-                &text(row, "role"),
-                &text(row, "name"),
-                &text(row, "session_id"),
-                &text(row, "venue"),
-                &text(row, "date"),
-                &text(row, "time_slot"),
-                &text(row, "submitted_at"),
-            );
+            let mut record = appointment_record_json(AppointmentRecord {
+                id: &text(row, "id"),
+                role: &text(row, "role"),
+                name: &text(row, "name"),
+                session_id: &text(row, "session_id"),
+                venue: &text(row, "venue"),
+                date: &text(row, "date"),
+                time_slot: &text(row, "time_slot"),
+                submitted_at: &text(row, "submitted_at"),
+            });
             if let Some(obj) = record.as_object_mut() {
                 obj.insert("phone".into(), json!(text(row, "phone")));
             }
@@ -2212,8 +2214,8 @@ mod tests {
     use super::{
         appointment_record_json, demo_seed_allowed, is_jobfair_job, normalize_doc, normalize_role,
         paging_plan, past_deadline, rank_jobs_by_signals, recommend_limit, score_doc,
-        seeking_decision, session_label_of, upcoming_demo_sessions, CatalogCompany, JobsWireQuery,
-        SeekingDecision,
+        seeking_decision, session_label_of, upcoming_demo_sessions, AppointmentRecord,
+        CatalogCompany, JobsWireQuery, SeekingDecision,
     };
     use serde_json::json;
 
@@ -2244,16 +2246,16 @@ mod tests {
     fn appointment_record_carries_wire_keys() {
         // 小程序 appointment 页读 record.session_label / submitted_at，
         // mock 与鸿蒙另认 camelCase；id_number 绝不回显。
-        let record = appointment_record_json(
-            "ap-1",
-            "jobseeker",
-            "陈嘉禾",
-            "s-1",
-            "1 号馆 主会场",
-            "2026-12-20",
-            "09:00-12:00",
-            "2026-12-12 10:00",
-        );
+        let record = appointment_record_json(AppointmentRecord {
+            id: "ap-1",
+            role: "jobseeker",
+            name: "陈嘉禾",
+            session_id: "s-1",
+            venue: "1 号馆 主会场",
+            date: "2026-12-20",
+            time_slot: "09:00-12:00",
+            submitted_at: "2026-12-12 10:00",
+        });
         assert_eq!(record["session_label"], record["sessionLabel"]);
         assert!(record["session_label"]
             .as_str()
