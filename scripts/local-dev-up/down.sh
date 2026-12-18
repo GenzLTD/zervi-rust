@@ -51,7 +51,14 @@ if [[ -f "$PID_FILE" ]]; then
 fi
 
 # 兜底按端口清（防 PID 文件过期）
-for p in 5200 3004 3003 3333; do
+stub_pid=""
+if [[ -f "$PID_FILE" ]]; then
+  stub_pid="$(awk -F= '$1=="stub"{print $2}' "$PID_FILE")"
+fi
+if [[ -n "$stub_pid" ]]; then
+  kill_pid "$stub_pid"
+fi
+for p in 3004 3003 3333; do
   kill_port "$p"
 done
 

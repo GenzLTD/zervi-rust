@@ -142,13 +142,27 @@ if (-not $SkipBuild -and (-not (Test-Path $rsBin) -or -not (Test-Path $jobBin) -
 }
 
 # --- processes ---
-Kill-Port 5200; Kill-Port 3003; Kill-Port 3004; Kill-Port 3333
+# :5200 留给真 looma。已在听则复用。USE_LEGACY_STUB=1 且端口空闲时才拉 stub。
 $pyCmd = Get-Command python -ErrorAction SilentlyContinue
 $py = if ($pyCmd) { $pyCmd.Source } else { "python" }
-Write-Host "[stub] legacy_stub_v2 :5200"
-$stub = Start-Process -FilePath $py -ArgumentList @(
-  (Join-Path $PSScriptRoot "legacy_stub_v2.py"), "--port", "5200", "--store", $Store
-) -WorkingDirectory $Root -RedirectStandardOutput (Join-Path $Tmp "stub.log") -RedirectStandardError (Join-Path $Tmp "stub.err.log") -PassThru -WindowStyle Hidden
+$stub = $null
+$loomaUp = $false
+try {
+  $probe = Invoke-WebRequest -Uri "http://127.0.0.1:5200/health" -UseBasicParsing -TimeoutSec 1
+  if ($probe.StatusCode -eq 200) { $loomaUp = $true }
+} catch { $loomaUp = $false }
+if ($loomaUp) {
+  Write-Host "[looma] reuse :5200"
+} elseif ($env:USE_LEGACY_STUB -eq "1") {
+  Write-Host "[stub] legacy_stub_v2 :5200"
+  $stub = Start-Process -FilePath $py -ArgumentList @(
+    (Join-Path $PSScriptRoot "legacy_stub_v2.py"), "--port", "5200", "--store", $Store
+  ) -WorkingDirectory $Root -RedirectStandardOutput (Join-Path $Tmp "stub.log") -RedirectStandardError (Join-Path $Tmp "stub.err.log") -PassThru -WindowStyle Hidden
+} else {
+  Write-Error "请先启动本机 looma :5200。终端机联调若要用 stub，再设 USE_LEGACY_STUB=1。"
+  exit 1
+}
+Kill-Port 3003; Kill-Port 3004; Kill-Port 3333
 
 Apply-RuntimeEnv
 Write-Host "[resume] :3003"
@@ -164,8 +178,9 @@ $gw = Start-Process -FilePath $gwBin -WorkingDirectory $Root `
   -RedirectStandardOutput (Join-Path $Tmp "gateway.log") -RedirectStandardError (Join-Path $Tmp "gateway.err.log") `
   -PassThru -WindowStyle Hidden
 
+$stubId = if ($stub) { $stub.Id } else { "" }
 @"
-stub=$($stub.Id)
+stub=$stubId
 resume=$($resume.Id)
 job=$($job.Id)
 gateway=$($gw.Id)
@@ -186,7 +201,8 @@ Write-Host "  pg             :55433"
 Write-Host "  resume-service :3003  pid=$($resume.Id)"
 Write-Host "  job-service    :3004  pid=$($job.Id)"
 Write-Host "  api-gateway    :3333  pid=$($gw.Id)  (0.0.0.0)"
-Write-Host "  legacy stub v2 :5200  pid=$($stub.Id)"
+if ($stub) { Write-Host "  legacy stub v2 :5200  pid=$($stub.Id)" }
+else { Write-Host "  looma          :5200  reused" }
 Write-Host "演示职位：见 FLEET.md / 清单 seed-demo（本脚本不自动灌）"
 Write-Host ""
 Write-Host "局域网入口（Surface/Mac/Dell 客户端改 LOCAL_GATEWAY_ORIGIN）："

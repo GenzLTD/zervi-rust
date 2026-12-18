@@ -15,7 +15,7 @@ if (Test-Path $PidFile) {
     }
   }
 }
-foreach ($port in 5200, 3004, 3003, 3333) {
+foreach ($port in 3004, 3003, 3333) {
   Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue |
     ForEach-Object { taskkill /F /PID $_.OwningProcess 2>$null | Out-Null }
 }

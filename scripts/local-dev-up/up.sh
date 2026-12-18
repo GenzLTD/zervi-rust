@@ -190,12 +190,19 @@ else
   echo "[build] skip (binaries fresh; SKIP_BUILD=1 or newer)"
 fi
 
-# --- 4) legacy stub v2 ---
-kill_port 5200
-echo "[stub] legacy_stub_v2.py :5200"
-python "$SCRIPT_DIR/legacy_stub_v2.py" --port 5200 --store "$STORE" \
-  >"$LOG/stub.log" 2>&1 &
-STUB_PID=$!
+# --- 4) :5200 留给真 looma；已在听则复用。USE_LEGACY_STUB=1 且端口空闲时才拉 stub。 ---
+STUB_PID=""
+if curl -sS -m 1 -o /dev/null --noproxy '*' "http://127.0.0.1:5200/health" 2>/dev/null; then
+  echo "[looma] reuse :5200"
+elif [[ "${USE_LEGACY_STUB:-0}" == "1" ]]; then
+  echo "[stub] legacy_stub_v2.py :5200"
+  python "$SCRIPT_DIR/legacy_stub_v2.py" --port 5200 --store "$STORE" \
+    >"$LOG/stub.log" 2>&1 &
+  STUB_PID=$!
+else
+  echo "请先启动本机 looma :5200。终端机联调若要用 stub，再设 USE_LEGACY_STUB=1。" >&2
+  exit 1
+fi
 
 # --- 5) resume + job + gateway ---
 kill_port 3003
@@ -254,7 +261,11 @@ echo "  pg            :55433  (genzltd_sim)"
 echo "  resume-service:$RESUME_PORT  pid=$RESUME_PID"
 echo "  job-service   :${JOB_PORT:-3004}  pid=$JOB_PID"
 echo "  api-gateway   :3333  pid=$GW_PID  (0.0.0.0)"
-echo "  legacy stub v2:5200  pid=$STUB_PID  store=$STORE"
+if [[ -n "$STUB_PID" ]]; then
+  echo "  legacy stub v2:5200  pid=$STUB_PID  store=$STORE"
+else
+  echo "  looma          :5200  reused"
+fi
 echo "演示职位：POST /v1/jobs/seed-demo（本脚本不自动灌）"
 echo ""
 echo "局域网入口（Surface/Mac/Dell 客户端改 LOCAL_GATEWAY_ORIGIN）："

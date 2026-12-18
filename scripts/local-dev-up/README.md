@@ -1,9 +1,11 @@
 # local-dev-up —— 本机联调一键栈
 
-把「开发者工具一次点通」变成可复用路径：临时 PG + resume-service + **job-service** + api-gateway + **consent 感知的 legacy stub v2**（顶替真 Flask）。
+把「开发者工具一次点通」变成可复用路径：resume-service + **job-service** + api-gateway。`:5200` 留给真 looma，与 106 同一套实现。已在听则复用；只有 `USE_LEGACY_STUB=1` 时才用 legacy stub 顶替 Flask。
+
+本地验收默认走本机 looma `:5200`，与 106 同一套实现。下面这条栈只用于**显式终端机联调**：客户端注入 `:3333` 后才进入。
 
 ```
-小程序 USE_LOCAL_GATEWAY=true
+小程序显式注入 :3333
         │
         ▼
  api-gateway :3333
@@ -13,8 +15,7 @@
    │  /v1/resume/online|score → job-service（同一份 Postgres）
    ├─ /v1/ask          → 网关自己答（Ollama 或底座简答）
    ├─ /v1/auth/register|login|me|wechat → local_auth（ZERVI_DEV_AUTH=1）
-   └─ 其余 fallback    → legacy stub v2 :5200
-                            └─ consent / wechat(looma JWT) 落盘
+   └─ 其余 fallback    → 本机 looma :5200（与 106 同一套实现）
  pg :55433 / genzltd_sim   （仅 Windows 临时库；Mac 用本机 :5432/genzltd）
 ```
 
@@ -99,12 +100,12 @@ Windows 的运行态进 **`.tmp-pg/`**（已 gitignore）：临时数据目录�
 `planetx-miniprogram/packages/miniprogram/utils/config.ts`：
 
 ```ts
-const USE_LOCAL_GATEWAY = true  // 本机临时；提交前改回 false
-const LOCAL_GATEWAY_ORIGIN = 'http://127.0.0.1:3333'           // 同机
-// const LOCAL_GATEWAY_ORIGIN = 'http://192.168.x.x:3333'      // Surface/Mac/Dell → 栈主机
+// 源码占位是本机 looma :5200。终端机联调才运行时注入 :3333。
+wx.setStorageSync('looma_dev_gateway', 'http://127.0.0.1:3333')
+// 跨机：wx.setStorageSync('looma_dev_gateway', 'http://192.168.x.x:3333')
 ```
 
-- **提交前必须改回 `false`**（`config.test.ts` + CI 会红）
+- 无注入时 `USE_LOCAL_GATEWAY` 恒为 `false`，请求回落生产源
 - 开发者工具：详情 → 本地设置 → **不校验合法域名** → 清缓存并编译
 
 详见同级清单下一节；planetx 侧速查：`packages/miniprogram/LOCAL_DEV.md`。
@@ -113,7 +114,7 @@ const LOCAL_GATEWAY_ORIGIN = 'http://127.0.0.1:3333'           // 同机
 
 1. `bash scripts/local-dev-up/up.sh` 等到打印「栈已起」
 2. `bash scripts/local-dev-up/smoke_check.sh` → `FAIL=0`
-3. 小程序 `USE_LOCAL_GATEWAY = true`，不校验合法域名，重新编译
+3. 小程序运行时注入 `http://127.0.0.1:3333`，不校验合法域名，重新编译
 4. 启动 → splash → **求职 Tab**
 5. 贴简历 → 解析  
    - 配了 `DEEPSEEK_API_KEY`：应「已入库 #…」+「我的简历」  
@@ -127,7 +128,7 @@ const LOCAL_GATEWAY_ORIGIN = 'http://127.0.0.1:3333'           // 同机
 | 项 | 现象 | 说明 |
 | --- | --- | --- |
 | `/v1/jobs/match` | LLM 即席，**不查职位库** | 列表是真库；匹配是演示行为 |
-| 真 Flask 栈 | 本路径默认 stub | 「本机可起真 Flask」挂账 |
+| 真 Flask 栈 | `:5200` 留给真 looma；只有 `USE_LEGACY_STUB=1` 才用 stub | 本地验收默认打 `:5200` |
 | `/v1/game/match` | 游戏域，**不是**求职岗位匹配 | 勿当 career 验收 |
 
 ## stub v2 行为
