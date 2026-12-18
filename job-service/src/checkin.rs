@@ -8,7 +8,7 @@ use axum::{
     Json,
 };
 use common::entities::documents;
-use common::looma::{fail, resolve_principal, AppState, AuthMode};
+use common::looma::{fail, require_consent, resolve_principal, AppState, AuthMode};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, QueryOrder, Statement,
 };
@@ -56,6 +56,10 @@ pub async fn check_in(
         Ok(p) => p,
         Err(r) => return r,
     };
+    // 签到会读取库内简历/意向做匹配：与其它读简历路径一致，要求求职核心同意。
+    if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
+        return r;
+    }
     if let Err(e) = ensure_schema(&state).await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
@@ -121,8 +125,13 @@ pub async fn check_in(
 }
 
 async fn load_shared_resume(state: &AppState, user_id: &str) -> Result<String, String> {
+    // 在 SQL 里按 metadata.user_id 过滤，避免把其他用户的简历文档读进进程再丢弃。
     let rows = documents::Entity::find()
         .filter(documents::Column::DocType.eq("resume"))
+        .filter(sea_orm::sea_query::Expr::cust_with_values(
+            "metadata::json->>'user_id' = $1",
+            [user_id.to_string()],
+        ))
         .order_by_desc(documents::Column::CreatedAt)
         .all(&state.db)
         .await
@@ -421,4 +430,48 @@ fn jd_of(job: &Value) -> String {
         }
     }
     String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{intent_from_value, is_jobfair_job, online_resume_text};
+    use serde_json::json;
+
+    #[test]
+    fn intent_reads_known_keys_in_order() {
+        // intent 优先于中文键，且两端空白被裁掉
+        assert_eq!(
+            intent_from_value(&json!({"求职意向": "后端开发", "intent": " 前端 "})),
+            "前端"
+        );
+        assert_eq!(
+            intent_from_value(&json!({"expected_position": "Rust 工程师"})),
+            "Rust 工程师"
+        );
+        assert_eq!(intent_from_value(&json!({"skills": ["Rust"]})), "");
+    }
+
+    #[test]
+    fn blank_markers_do_not_count_as_jobfair_job() {
+        let companies: Vec<(String, String, String)> = Vec::new();
+        // 106 upload 岗位带空串 attendance/boothNo：不算招聘会岗（与 jobfair.rs D4 同口径）
+        assert!(!is_jobfair_job(
+            &json!({"attendance": "", "boothNo": "  ", "source": "upload"}),
+            &companies
+        ));
+        assert!(is_jobfair_job(
+            &json!({"attendance": "online_offline"}),
+            &companies
+        ));
+    }
+
+    #[test]
+    fn online_resume_text_uses_markdown_or_json_fallback() {
+        let long = "三年前端开发经验，熟悉多端组件与工程化".repeat(2);
+        assert_eq!(online_resume_text(&json!({"markdown": long})), long);
+        assert_eq!(
+            online_resume_text(&json!({"skills": ["Rust"]})),
+            "{\"skills\":[\"Rust\"]}"
+        );
+    }
 }
