@@ -331,7 +331,7 @@ pub async fn register(State(state): State<AppState>, Json(req): Json<RegisterReq
     };
 
     let email = normalize_email(&req.email);
-    if !email.contains('@') || email.split('@').nth(1).map_or(true, |d| !d.contains('.')) {
+    if !email.contains('@') || email.split('@').nth(1).is_none_or(|d| !d.contains('.')) {
         return err(StatusCode::BAD_REQUEST, "invalid_email", "邮箱格式不正确");
     }
     if req.password.chars().count() < 8 {

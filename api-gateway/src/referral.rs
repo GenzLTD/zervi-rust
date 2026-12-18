@@ -280,7 +280,7 @@ fn parse_detail(raw: Option<String>) -> Value {
     if trimmed.is_empty() {
         return Value::Null;
     }
-    serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(raw))
+    serde_json::from_str(trimmed).unwrap_or(Value::String(raw))
 }
 
 #[cfg(test)]
