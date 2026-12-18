@@ -41,6 +41,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/seeking/start", axum::routing::post(crate::jobfair::start_seeking))
         .route("/v1/jobs/seeking/stop", axum::routing::post(crate::jobfair::stop_seeking))
         .route("/v1/jobs/seeking/status", get(crate::jobfair::seeking_status))
+        .route("/v1/jobfair/check-in", axum::routing::post(crate::checkin::check_in))
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/:job_id", get(job_detail))
         .route("/v1/companies", get(crate::jobfair::list_companies))

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>招聘会签到</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; background: #101418; color: #f4f7fa; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    label { display: block; margin: 10px 0 4px; color: #c8d0d8; }
+    input, button { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; }
+    button { margin-top: 12px; background: #7ddbb0; color: #101418; border: 0; }
+    .card { background: #1b222a; padding: 12px; margin-top: 12px; }
+    .muted { color: #9aa6b2; }
+    .err { color: #ff8d8d; }
+  </style>
+</head>
+<body>
+  <h1>招聘会签到</h1>
+  <p class="muted">登录后签到。若账号已有简历和意向，会显示匹配企业、展位、JD 和名次。</p>
+  <label>邮箱</label>
+  <input id="email" type="email" autocomplete="username">
+  <label>密码</label>
+  <input id="password" type="password" autocomplete="current-password">
+  <label>求职意向</label>
+  <input id="intent" type="text" placeholder="例如 后端开发">
+  <button id="go" type="button">签到并查看匹配</button>
+  <p id="status" class="muted"></p>
+  <div id="results"></div>
+  <script>
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+    document.getElementById('go').onclick = async () => {
+      resultsEl.innerHTML = '';
+      statusEl.className = 'muted';
+      statusEl.textContent = '正在签到…';
+      try {
+        const login = await fetch('/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('email').value.trim(),
+            password: document.getElementById('password').value
+          })
+        });
+        const session = await login.json();
+        if (!login.ok) throw new Error(session.message || session.error || '登录失败');
+        const token = session.access_token || session.token;
+        const checkin = await fetch('/v1/jobfair/check-in', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({ intent: document.getElementById('intent').value.trim() })
+        });
+        const body = await checkin.json();
+        if (!checkin.ok) throw new Error(body.message || body.error || '签到失败');
+        if (!body.matched) {
+          statusEl.textContent = '已签到。还缺简历或意向，暂无匹配结果。';
+          return;
+        }
+        statusEl.textContent = '已签到，匹配 ' + body.matches.length + ' 条。';
+        body.matches.forEach((row) => {
+          const card = document.createElement('div');
+          card.className = 'card';
+          const rank = document.createElement('strong');
+          rank.textContent = '#' + row.rank + ' ' + (row.company || '');
+          const booth = document.createElement('div');
+          booth.textContent = '展位 ' + (row.boothNo || row.booth_no || '未标注');
+          const title = document.createElement('div');
+          title.textContent = row.title || '';
+          const jd = document.createElement('div');
+          jd.className = 'muted';
+          jd.textContent = row.jd || '无 JD';
+          card.appendChild(rank);
+          card.appendChild(booth);
+          card.appendChild(title);
+          card.appendChild(jd);
+          resultsEl.appendChild(card);
+        });
+      } catch (err) {
+        statusEl.className = 'err';
+        statusEl.textContent = err.message || String(err);
+      }
+    };
+  </script>
+</body>
+</html>
