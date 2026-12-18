@@ -88,50 +88,118 @@ pub(crate) fn recommend_limit(raw: Option<i64>) -> i64 {
     raw.unwrap_or(10).clamp(1, 100)
 }
 
-/// 求职会话未开启时拒绝。静默期即使同意还在，也不进入读简历的匹配。
+/// 求职会话空闲超时（小时）：超过该时长没有任何活跃访问的 active 会话视为自动结束，
+/// 避免客户端异常退出/用户登出后永久保持 active。
+const SEEKING_IDLE_TTL_HOURS: i64 = 24;
+
+/// 是否强制要求 active 求职会话。默认关闭（兼容期）：三端（小程序/鸿蒙/iOS）尚未接入
+/// `seeking/start|stop` 前，未开过会话的旧客户端放行；显式 `seeking/stop` 之后和
+/// 超过 TTL 的会话仍拒绝。显式设置 `ZERVI_ENFORCE_SEEKING_SESSION=1` 切严格。
+fn seeking_enforcement_enabled() -> bool {
+    env_truthy("ZERVI_ENFORCE_SEEKING_SESSION")
+}
+
+#[derive(Debug, PartialEq)]
+enum SeekingDecision {
+    Allow,
+    Reject,
+}
+
+/// 兼容期 + TTL 的判定（纯函数便于单测）：
+/// - active 且 last_seen 在 TTL 内：放行；
+/// - 有记录但非 active（含显式 stop 的 ended）或 active 但已超 TTL：拒绝；
+/// - 无记录：兼容期放行旧客户端，强制模式拒绝。
+fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> SeekingDecision {
+    match status {
+        Some("active") if fresh => SeekingDecision::Allow,
+        Some(_) => SeekingDecision::Reject,
+        None if enforce => SeekingDecision::Reject,
+        None => SeekingDecision::Allow,
+    }
+}
+
+/// 求职会话未开启且不在兼容放行范围时拒绝。静默期即使同意还在，也不进入读简历的匹配。
 pub(crate) async fn require_seeking_session(
     state: &AppState,
     user_id: &str,
 ) -> Result<(), Response> {
-    match seeking_is_active(state, user_id).await {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(fail(
+    let (status, fresh) = match seeking_state(state, user_id).await {
+        Ok(v) => v,
+        Err(e) => {
+            return Err(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e,
+            ))
+        }
+    };
+    match seeking_decision(status.as_deref(), fresh, seeking_enforcement_enabled()) {
+        SeekingDecision::Allow => {
+            if status.as_deref() == Some("active") {
+                if let Err(e) = touch_seeking(state, user_id).await {
+                    return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e));
+                }
+            }
+            Ok(())
+        }
+        SeekingDecision::Reject => Err(fail(
             StatusCode::FORBIDDEN,
             "seeking_inactive",
             "求职会话未开启。打开匹配后才会处理简历，静默期不会读取简历。",
         )),
-        Err(e) => Err(fail(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            e,
-        )),
     }
 }
 
-async fn seeking_is_active(state: &AppState, user_id: &str) -> Result<bool, String> {
+/// 读会话状态与 TTL 新鲜度：`(status, 是否在 TTL 内活跃)`。
+async fn seeking_state(state: &AppState, user_id: &str) -> Result<(Option<String>, bool), String> {
     let row = query_one(
         state,
-        "SELECT status FROM seeking_sessions WHERE user_id = $1",
-        vec![user_id.to_string().into()],
+        "SELECT status, (last_seen > now() - make_interval(hours => $2::int))::text AS fresh \
+         FROM seeking_sessions WHERE user_id = $1",
+        vec![
+            user_id.to_string().into(),
+            (SEEKING_IDLE_TTL_HOURS as i32).into(),
+        ],
     )
     .await
     .map_err(|e| e.to_string())?;
-    Ok(row
-        .map(|r| text(&r, "status") == "active")
-        .unwrap_or(false))
+    Ok(match row {
+        Some(r) => (Some(text(&r, "status")), text(&r, "fresh") == "true"),
+        None => (None, false),
+    })
+}
+
+async fn seeking_is_active(state: &AppState, user_id: &str) -> Result<bool, String> {
+    let (status, fresh) = seeking_state(state, user_id).await?;
+    Ok(status.as_deref() == Some("active") && fresh)
+}
+
+/// 会话内访问续期（滑动 TTL）。
+async fn touch_seeking(state: &AppState, user_id: &str) -> Result<(), String> {
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            DatabaseBackend::Postgres,
+            "UPDATE seeking_sessions SET last_seen = now() \
+             WHERE user_id = $1 AND status = 'active'",
+            [user_id.to_string().into()],
+        ))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 async fn write_seeking(state: &AppState, user_id: &str, active: bool) -> Result<(), String> {
     let sql = if active {
-        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at)
-         VALUES ($1, 'active', now(), NULL)
+        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at, last_seen)
+         VALUES ($1, 'active', now(), NULL, now())
          ON CONFLICT (user_id) DO UPDATE
-         SET status = 'active', started_at = now(), ended_at = NULL"
+         SET status = 'active', started_at = now(), ended_at = NULL, last_seen = now()"
     } else {
-        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at)
-         VALUES ($1, 'ended', now(), now())
+        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at, last_seen)
+         VALUES ($1, 'ended', now(), now(), now())
          ON CONFLICT (user_id) DO UPDATE
-         SET status = 'ended', ended_at = now()"
+         SET status = 'ended', ended_at = now(), last_seen = now()"
     };
     state
         .db
@@ -259,6 +327,9 @@ pub(crate) fn rank_jobs_by_signals(jobs: &[Value], signal: &str, limit: usize) -
             }
             let mut copy = job.clone();
             copy["signal_score"] = json!(score);
+            // 三端前端类型（looma-zervi createApi / createMiniApi）按 `match_score` 读推荐分，
+            // 过渡期两字段同值并存；signal_score 保留给已有本地消费方。
+            copy["match_score"] = json!(score);
             Some((score, copy))
         })
         .collect();
@@ -2088,7 +2159,8 @@ mod tests {
     use super::{
         appointment_record_json, demo_seed_allowed, is_jobfair_job, normalize_doc,
         normalize_role, paging_plan, past_deadline, rank_jobs_by_signals, recommend_limit,
-        score_doc, session_label_of, upcoming_demo_sessions, CatalogCompany, JobsWireQuery,
+        score_doc, seeking_decision, session_label_of, upcoming_demo_sessions, CatalogCompany,
+        JobsWireQuery, SeekingDecision,
     };
     use serde_json::json;
 
@@ -2209,6 +2281,34 @@ mod tests {
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0]["id"], "a");
         assert!(ranked[0].get("application_id").is_none());
+        // 三端按 match_score 读分；signal_score 并存兼容
+        assert_eq!(ranked[0]["match_score"], ranked[0]["signal_score"]);
+    }
+
+    #[test]
+    fn seeking_compat_allows_legacy_clients_but_respects_stop_and_ttl() {
+        // 旧三端未接入 seeking/start：无记录时兼容期内放行，强制模式拒绝
+        assert_eq!(seeking_decision(None, false, false), SeekingDecision::Allow);
+        assert_eq!(seeking_decision(None, false, true), SeekingDecision::Reject);
+        // active 且 TTL 内：放行
+        assert_eq!(
+            seeking_decision(Some("active"), true, false),
+            SeekingDecision::Allow
+        );
+        assert_eq!(
+            seeking_decision(Some("active"), true, true),
+            SeekingDecision::Allow
+        );
+        // active 但超过 TTL（视为自动结束）：拒绝
+        assert_eq!(
+            seeking_decision(Some("active"), false, false),
+            SeekingDecision::Reject
+        );
+        // 显式 stop（ended）：兼容模式也拒绝
+        assert_eq!(
+            seeking_decision(Some("ended"), true, false),
+            SeekingDecision::Reject
+        );
     }
 
     #[test]

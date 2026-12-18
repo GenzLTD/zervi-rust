@@ -150,8 +150,12 @@ async fn status_map(db: &sqlx::PgPool, user_id: &str) -> Result<Map<String, Valu
     .fetch_all(db)
     .await?;
     let mut map = Map::new();
+    let mut core_granted = false;
     for row in rows {
         let scope: String = row.get("scope");
+        if scope == "jobseeker_core" {
+            core_granted = true;
+        }
         let granted = if scope == "application_submit" {
             let purpose: Option<String> = row.get("purpose");
             application_purpose_counts(purpose.as_deref().unwrap_or(""))
@@ -160,10 +164,46 @@ async fn status_map(db: &sqlx::PgPool, user_id: &str) -> Result<Map<String, Valu
         };
         map.insert(scope, Value::Bool(granted));
     }
+    // 与 shared/common 的 require_consent 同步：兼容期 jobseeker_core 覆盖投递，
+    // 严格模式（ZERVI_REQUIRE_EXPLICIT_APPLICATION_CONSENT=1）只认显式授权。
+    if application_compat_grant(core_granted, explicit_application_required()) {
+        map.insert("application_submit".to_string(), Value::Bool(true));
+    }
     Ok(map)
+}
+
+fn env_truthy(key: &str) -> bool {
+    matches!(
+        std::env::var(key).ok().as_deref(),
+        Some("1") | Some("true") | Some("TRUE")
+    )
+}
+
+fn explicit_application_required() -> bool {
+    env_truthy("ZERVI_REQUIRE_EXPLICIT_APPLICATION_CONSENT")
+}
+
+fn application_compat_grant(core_granted: bool, strict: bool) -> bool {
+    core_granted && !strict
 }
 
 fn application_purpose_counts(purpose: &str) -> bool {
     let text = purpose.trim();
     text == "explicit" || text.starts_with("explicit:")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{application_compat_grant, application_purpose_counts};
+
+    #[test]
+    fn application_submit_status_mirrors_compat_gate() {
+        assert!(application_compat_grant(true, false));
+        assert!(!application_compat_grant(true, true));
+        assert!(!application_compat_grant(false, false));
+        assert!(!application_compat_grant(false, true));
+        assert!(application_purpose_counts("explicit"));
+        assert!(application_purpose_counts("explicit:apply"));
+        assert!(!application_purpose_counts("application_submit"));
+    }
 }

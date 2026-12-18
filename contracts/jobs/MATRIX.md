@@ -53,6 +53,11 @@
 >
 > 已修阻断项：D4（`is_jobfair_job` 非空判定）、D5（`/v1/jobs/recommend` 鉴权 + `limit`）、
 > S1（演示种子与 106 快照混库）、CI 门禁（`job-service` 加入 `.github/workflows/ci.yml`）。
+>
+> 复审（2026-12-19）阻断项修复：D8（求职会话门控默认过渡兼容 + 24h 空闲 TTL）、
+> D9（`application_submit` 过渡兼容 `jobseeker_core`，可切严格）、`seeking_sessions` 进删号
+> policy、recommend 补 `match_score`。**三端共用终端机基座：会改变既有调用行为的门控一律
+> 默认兼容，等小程序/鸿蒙/iOS 都接入后再用环境变量切严格。**
 
 | 编号 | 端点 / 行为 | 106 线上 | 本仓（zervi-rust 本地栈） | 裁决 |
 |---|---|---|---|---|
@@ -61,7 +66,9 @@
 | D2b | 整表拉取 | 无此概念 | 显式 `all=1` 或 `page_size=0`（`size=0` 同义）才返回全量；缺省不再返回全量（原「107 整表拉」需带显式参数） | 📝 写入契约：整表拉取必须显式 |
 | D3 | `GET /v1/jobs/search` | 忽略分页，一次回全部命中 `{jobs,total}` | 同样忽略分页（`page_size` 等被忽略，返回全部命中）；响应在 `{jobs,total}` 上多 `counts/page/size/page_size/has_more`（超集，旧消费方只读 `jobs/total`） | ✅ 行为对齐，形状为超集 |
 | D4 | `scene=jobfair` 的 `counts.online_offline` | 3416（排除 5 条 `source=upload` 无企业岗） | `is_jobfair_job` 改为非空判定（空串 `attendance`/`boothNo` 不算），同口径排除 upload 岗 → 3416 | ✅ 已对齐 |
-| D5 | `GET /v1/jobs/recommend` | 未登录 401 `unauthorized`；认 `limit` | 已对齐远端会话版：登录 + `jobseeker_core` consent + 求职会话 `active` 才返回；未登录 401；`limit` 缺省 10、上限 100；只读 JD/动作记录，不读简历（`130556f` / `5328ddb`） | ✅ 已对齐（以远端为准） |
+| D5 | `GET /v1/jobs/recommend` | 未登录 401 `unauthorized`；认 `limit` | 登录 + `jobseeker_core` consent；未登录 401；`limit` 缺省 10、上限 100；只读 JD/动作记录，不读简历；求职会话门控见 D8；返回项同时带 `signal_score` 与 `match_score`（同值；三端按 `match_score` 读） | ✅ 对齐 + 过渡兼容（见 D8） |
+| D8 | 求职会话门控（`seeking/start` / `stop` / `status`） | 无此机制 | 默认**过渡兼容**：无会话记录的旧三端放行；`stop` 后（`ended`）或 active 超过 24h 空闲 TTL → 403 `seeking_inactive`；会话内访问滑动续期 `last_seen`。`ZERVI_ENFORCE_SEEKING_SESSION=1` 切严格（必须 active 会话）。三端接入 start/stop 后再改默认强制 | 📝 过渡兼容，待三端接入后收紧 |
+| D9 | `application_submit` 同意 | 由 `jobseeker_core` 子 scope 覆盖 | 默认**过渡兼容**：显式 `application_submit`（purpose=explicit）或 `jobseeker_core` 均可投递；`ZERVI_REQUIRE_EXPLICIT_APPLICATION_CONSENT=1` 切严格（只认显式授权）；`GET /v1/consents` 的 `status.application_submit` 同步镜像 | 📝 过渡兼容，待三端显式授权弹窗上线后收紧 |
 | D6 | 场次 `closed` | 只看 `status != 'open'`（过期场次仍 `closed=false`） | `status != 'open' \|\| past_deadline(deadline)`（过期即 `closed=true`，与预约截止校验一致） | 📝 有意偏离，三端按 `closed` 渲染以本仓为准；待 106 跟进 |
 | D7 | 预约校验 | `id_type`/`id_number` 必填；重复 409 `already_booked`；不校验 deadline；证件号落库 | 证件选填（填了校验 4–32 位）；重复预约 200 幂等 `{record, already_booked:true}`（先于截止校验）；校验 deadline → 409 `session_closed`；证件号不落库不回显 | 📝 有意偏离（隐私正向），待产品确认口径；当前以本仓为准 |
 | A1 | `POST /v1/ask` | `@optional_auth` + `@require_consent("ask_rag")` + `consume_with_boost(RESOURCE_ASK)`，走 RAG（`sources` 非空） | 本地 dev 替身：只校验本仓登录 token（`bearer_sub`，未登录 401），不校验 `ask_rag` consent、不计每日配额、`sources` 恒为空；Ollama 不在则回本地模板答复 | 📝 单端差异（本地 dev 替身）；生产路径需补 consent + 配额 + RAG |
