@@ -101,7 +101,7 @@ async fn auth(
     state: &AppState,
     headers: &HeaderMap,
     mode: AuthMode,
-) -> Result<Principal, Response> {
+) -> Result<Principal, Box<Response>> {
     resolve_principal(state, headers, mode).await
 }
 
@@ -131,10 +131,10 @@ async fn recommend_jobs(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if let Err(resp) = require_consent(&state, &principal, "jobseeker_core").await {
-        return resp;
+        return *resp;
     }
     crate::jobfair::recommend_in_session(
         &state,
@@ -174,7 +174,7 @@ async fn parse_job(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.text.trim().is_empty() {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "job text required");
@@ -186,7 +186,7 @@ async fn parse_job(
 async fn upload_job(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let _ = match auth(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     fail(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -208,13 +208,13 @@ async fn match_jobs(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(r) = require_consent(&state, &principal, "job_match").await {
-        return r;
+        return *r;
     }
     if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
-        return r;
+        return *r;
     }
     if body.resume_text.trim().len() < 20 {
         return fail(
@@ -224,7 +224,7 @@ async fn match_jobs(
         );
     }
     if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
-        return r;
+        return *r;
     }
     match library_match_payload(&state, body.resume_text.trim()).await {
         Ok(payload) => Json(payload).into_response(),
@@ -278,7 +278,7 @@ async fn jd_match(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let jd_text = body.jd_text.trim();
     if jd_text.len() < 20 {
@@ -289,11 +289,11 @@ async fn jd_match(
         );
     }
     if let Err(r) = require_consent(&state, &principal, "job_match").await {
-        return r;
+        return *r;
     }
     // 会话检查在取简历之前。静默期不查 documents 里的简历正文。
     if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
-        return r;
+        return *r;
     }
     // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404（不区分，防探测）。
     let resume_id = if !body.resume_id.trim().is_empty() {
@@ -349,7 +349,7 @@ async fn jd_match(
         );
     }
     if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
-        return r;
+        return *r;
     }
     // 先按原文重合度返回，页面不用等 7B。完整评语由本机 Ollama 写回同一行。
     let result = provisional_match(jd_text, resume_text);
@@ -456,16 +456,16 @@ async fn qcc_check_company(
     looma_base: &str,
     auth_header: Option<&str>,
     company_name: &str,
-) -> Result<Value, Response> {
+) -> Result<Value, Box<Response>> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(45))
         .build()
         .map_err(|e| {
-            fail(
+            Box::new(fail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 format!("构建 HTTP 客户端失败: {e}"),
-            )
+            ))
         })?;
     let mut req = client
         .post(format!(
@@ -477,19 +477,19 @@ async fn qcc_check_company(
         req = req.header("authorization", auth);
     }
     let resp = req.send().await.map_err(|e| {
-        fail(
+        Box::new(fail(
             StatusCode::BAD_GATEWAY,
             "credit_service_unavailable",
             format!("企业征信服务暂不可用: {e}"),
-        )
+        ))
     })?;
     let status = resp.status();
     let body: Value = resp.json().await.map_err(|e| {
-        fail(
+        Box::new(fail(
             StatusCode::BAD_GATEWAY,
             "credit_service_unavailable",
             format!("企业征信服务响应异常: {e}"),
-        )
+        ))
     })?;
     if !status.is_success() {
         // 透传 looma 侧的语义化错误（consent_required / quota 等）
@@ -502,11 +502,11 @@ async fn qcc_check_company(
             .and_then(|v| v.as_str())
             .unwrap_or("企业征信查询失败");
         let st = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-        return Err(fail(
+        return Err(Box::new(fail(
             st,
             "credit_service_error",
             format!("{msg} (code={code})"),
-        ));
+        )));
     }
     Ok(body)
 }
@@ -525,13 +525,13 @@ async fn jd_deep_match(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(r) = require_consent(&state, &principal, "job_match").await {
-        return r;
+        return *r;
     }
     if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
-        return r;
+        return *r;
     }
     let Ok(match_id) = body.match_id.trim().parse::<i64>() else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "match_id required");
@@ -570,7 +570,7 @@ async fn jd_deep_match(
         );
     };
     if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
-        return r;
+        return *r;
     }
 
     // ── 公司名：App 解析步骤用户确认的优先，缺失时 X1 从 JD 兜底抽取 ──
@@ -605,7 +605,7 @@ async fn jd_deep_match(
             .map(|s| s.to_string());
         match qcc_check_company(&looma_base, auth_header.as_deref(), &company_name).await {
             Ok(qcc) => qcc_compact = Some(compact_qcc_payload(&qcc)),
-            Err(r) => return r, // consent_required 等语义化错误直接透传给用户处理
+            Err(r) => return *r, // consent_required 等语义化错误直接透传给用户处理
         }
     }
 
@@ -749,7 +749,7 @@ async fn seed_demo(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let jobs = if body.jobs.is_empty() {
         vec![json!({"id": "demo-1", "title": "演示职位", "company": "Demo"})]
@@ -818,7 +818,7 @@ async fn create_post(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.title.trim().is_empty() {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "title required");
@@ -867,7 +867,7 @@ async fn create_post(
 async fn list_posts(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let rows = job_posts::Entity::find()
         .filter(job_posts::Column::UserId.eq(principal.user_id.clone()))
@@ -893,7 +893,7 @@ async fn update_post(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(row) = owned_post(&state, &post_id, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "职位不存在");
@@ -929,7 +929,7 @@ async fn delete_post(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let res = job_posts::Entity::delete_many()
         .filter(job_posts::Column::Id.eq(post_id))
@@ -954,7 +954,7 @@ async fn post_matches(
 ) -> Response {
     let principal = match supporter(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(post) = owned_post(&state, &post_id, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "职位不存在");
@@ -1027,7 +1027,7 @@ fn post_json(row: &job_posts::Model) -> Value {
     })
 }
 
-async fn supporter(state: &AppState, headers: &HeaderMap) -> Result<Principal, Response> {
+async fn supporter(state: &AppState, headers: &HeaderMap) -> Result<Principal, Box<Response>> {
     let principal = auth(state, headers, AuthMode::Required).await?;
     require_tier(&principal, "supporter")?;
     Ok(principal)
@@ -1104,7 +1104,7 @@ async fn jd_match_get(
 ) -> Response {
     let principal = match auth(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(doc) = documents::Entity::find_by_id(match_id)
         .one(&state.db)

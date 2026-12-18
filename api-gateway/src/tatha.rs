@@ -404,14 +404,14 @@ async fn verify_bearer(authorization: Option<&HeaderValue>) -> Option<GatewayCla
 /// 成功返回 `(uid_hash, tier)`；失败返回可直接回写的 401 响应。
 pub(crate) async fn authenticate_and_stamp(
     req: &mut Request,
-) -> Result<(String, &'static str), Response> {
+) -> Result<(String, &'static str), Box<Response>> {
     let claims = match verify_bearer(req.headers().get(header::AUTHORIZATION)).await {
         Some(claims) => claims,
         None => {
             warn!("🚫 rejected: missing or invalid bearer token");
-            return Err(
+            return Err(Box::new(
                 (StatusCode::UNAUTHORIZED, "invalid or missing bearer token").into_response(),
-            );
+            ));
         }
     };
 
@@ -419,13 +419,17 @@ pub(crate) async fn authenticate_and_stamp(
     let actor = claims.sub.trim();
     if actor.is_empty() {
         warn!("🚫 rejected: token has empty sub");
-        return Err((StatusCode::UNAUTHORIZED, "missing sub").into_response());
+        return Err(Box::new(
+            (StatusCode::UNAUTHORIZED, "missing sub").into_response(),
+        ));
     }
     let actor_header = match HeaderValue::from_str(actor) {
         Ok(v) => v,
         Err(_) => {
             warn!("🚫 rejected: sub is not a valid header value");
-            return Err((StatusCode::UNAUTHORIZED, "invalid sub").into_response());
+            return Err(Box::new(
+                (StatusCode::UNAUTHORIZED, "invalid sub").into_response(),
+            ));
         }
     };
     let uid = stable_user_id(&claims.sub);
@@ -484,7 +488,7 @@ pub async fn ask(State(state): State<AppState>, mut req: Request) -> Response {
     // 1) 网关鉴权 + 身份头重写：与 /api/v1/slice/* 共用同一条通路
     let (uid, tier) = match authenticate_and_stamp(&mut req).await {
         Ok(stamped) => stamped,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     // 2) 上游地址：未配则 503，不放行

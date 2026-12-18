@@ -33,7 +33,7 @@ pub async fn require_consent(
     state: &AppState,
     principal: &Principal,
     scope: &str,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     // 本地开发旁路（对齐 looma AUTH_STUB 双轨口径）：
     // 仅当显式设置 ZERVI_DEV_BYPASS_CONSENT=1 时生效，生产部署绝不设置该变量。
     if std::env::var("ZERVI_DEV_BYPASS_CONSENT").as_deref() == Ok("1") {
@@ -44,7 +44,7 @@ pub async fn require_consent(
         if explicit_application(state, &principal.user_id).await? {
             return Ok(());
         }
-        return Err(fail_extra(
+        return Err(Box::new(fail_extra(
             StatusCode::FORBIDDEN,
             "consent_required",
             format!("需要授权: {}", label(scope)),
@@ -52,7 +52,7 @@ pub async fn require_consent(
                 "required_scope": scope,
                 "action": "grant_consent",
             }),
-        ));
+        )));
     }
     let shown = parent(scope).unwrap_or(scope);
     if !has_granted(state, &principal.user_id, scope).await? {
@@ -61,7 +61,7 @@ pub async fn require_consent(
                 return Ok(());
             }
         }
-        return Err(fail_extra(
+        return Err(Box::new(fail_extra(
             StatusCode::FORBIDDEN,
             "consent_required",
             format!("需要授权: {}", label(shown)),
@@ -69,12 +69,12 @@ pub async fn require_consent(
                 "required_scope": shown,
                 "action": "grant_consent",
             }),
-        ));
+        )));
     }
     Ok(())
 }
 
-async fn has_granted(state: &AppState, user_id: &str, scope: &str) -> Result<bool, Response> {
+async fn has_granted(state: &AppState, user_id: &str, scope: &str) -> Result<bool, Box<Response>> {
     use crate::entities::consents;
     let row = consents::Entity::find()
         .filter(consents::Column::UserId.eq(user_id))
@@ -83,11 +83,11 @@ async fn has_granted(state: &AppState, user_id: &str, scope: &str) -> Result<boo
         .one(&state.db)
         .await
         .map_err(|e| {
-            fail(
+            Box::new(fail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 e.to_string(),
-            )
+            ))
         })?;
     Ok(row.is_some())
 }
@@ -97,7 +97,7 @@ fn application_purpose_counts(purpose: &str) -> bool {
     text == "explicit" || text.starts_with("explicit:")
 }
 
-async fn explicit_application(state: &AppState, user_id: &str) -> Result<bool, Response> {
+async fn explicit_application(state: &AppState, user_id: &str) -> Result<bool, Box<Response>> {
     use crate::entities::consents;
     let rows = consents::Entity::find()
         .filter(consents::Column::UserId.eq(user_id))
@@ -106,11 +106,11 @@ async fn explicit_application(state: &AppState, user_id: &str) -> Result<bool, R
         .all(&state.db)
         .await
         .map_err(|e| {
-            fail(
+            Box::new(fail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 e.to_string(),
-            )
+            ))
         })?;
     Ok(rows
         .iter()
