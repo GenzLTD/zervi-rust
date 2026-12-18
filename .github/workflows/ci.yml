@@ -19,9 +19,9 @@
 #   - auth / user / application / company / upload / payment / jobfirst-slice：
 #     check + clippy -D warnings。有单测且当前能过的 crate 另跑 test。
 #   - common / consul-client / mcp-client / service-auth：
-#     check + clippy -D warnings。common 与 mcp-client 另跑 test。
-#     consul-client 的单测目前全部 ignore。service-auth 的 doctest 仍失败
-#     （示例未导入 crate），本轮不把它升为 test 门禁。
+#     check + clippy -D warnings。common、mcp-client、service-auth 另跑 test。
+#     consul-client 的单测仍 ignore：它们直接打 CONSUL_URL（默认
+#     http://localhost:8500）的 agent/catalog API，CI runner 没有 Consul。
 #
 # 门禁：
 #   - `cargo fmt --all --check`
@@ -29,7 +29,8 @@
 #   - `cargo audit`：扫描 Cargo.lock 中的已知漏洞。
 # upload-service 默认不开 local-llm，避免 CI 依赖 libclang。
 # upload-service 的 test_route_image 已改为在测试里打开 MinerU / DeepSeekOCR；
-# 默认产品路由未改。upload-service 测试尚未升为 CI 门禁。
+# 默认产品路由未改。upload-service 默认 feature 单测已升为 CI 门禁；
+# paddleocr health check 仍 ignore（需要本机 PaddleOCR）。
 name: CI
 
 on:
@@ -187,7 +188,7 @@ jobs:
         run: cargo clippy -p company-service --locked --all-targets -- -D warnings
 
   upload-service:
-    name: upload-service (check)
+    name: upload-service (check + test)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -201,6 +202,8 @@ jobs:
         run: cargo check -p upload-service --locked
       - name: cargo clippy -p upload-service --locked
         run: cargo clippy -p upload-service --locked --all-targets -- -D warnings
+      - name: cargo test -p upload-service --locked
+        run: cargo test -p upload-service --locked
 
   payment-service:
     name: payment-service (check + test)
@@ -291,7 +294,7 @@ jobs:
         run: cargo test -p mcp-client --locked
 
   service-auth:
-    name: service-auth (check)
+    name: service-auth (check + test)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -305,6 +308,8 @@ jobs:
         run: cargo check -p service-auth --locked
       - name: cargo clippy -p service-auth --locked
         run: cargo clippy -p service-auth --locked --all-targets -- -D warnings
+      - name: cargo test -p service-auth --locked
+        run: cargo test -p service-auth --locked
 
   cargo-audit:
     name: cargo audit

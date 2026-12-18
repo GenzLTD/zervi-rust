@@ -34,7 +34,10 @@ pub struct ServiceTokenClaims {
 ///
 /// # Example
 /// ```
+/// use service_auth::generate_service_token;
+///
 /// let token = generate_service_token("upload-service", "pyresparser", "secret")?;
+/// # Ok::<(), anyhow::Error>(())
 /// ```
 pub fn generate_service_token(service_id: &str, target: &str, secret: &str) -> Result<String> {
     let now = Utc::now();
