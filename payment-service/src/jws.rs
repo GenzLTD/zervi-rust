@@ -239,7 +239,10 @@ impl JwsVerifier {
     }
 
     /// 验签 + 解码外层通知（webhook 入口的第一步）。
-    pub fn decode_notification(&self, signed_payload: &str) -> Result<DecodedNotification, JwsError> {
+    pub fn decode_notification(
+        &self,
+        signed_payload: &str,
+    ) -> Result<DecodedNotification, JwsError> {
         self.verify_and_decode(signed_payload)
     }
 
@@ -321,11 +324,15 @@ impl JwsVerifier {
 // ============================================================
 
 fn b64_url(s: &str) -> Result<Vec<u8>, JwsError> {
-    B64_URL.decode(s).map_err(|e| JwsError::Base64(e.to_string()))
+    B64_URL
+        .decode(s)
+        .map_err(|e| JwsError::Base64(e.to_string()))
 }
 
 fn b64_std(s: &str) -> Result<Vec<u8>, JwsError> {
-    B64_STD.decode(s).map_err(|e| JwsError::Base64(e.to_string()))
+    B64_STD
+        .decode(s)
+        .map_err(|e| JwsError::Base64(e.to_string()))
 }
 
 fn pem_to_der(pem: &str) -> Result<Vec<u8>, JwsError> {
@@ -336,7 +343,9 @@ fn pem_to_der(pem: &str) -> Result<Vec<u8>, JwsError> {
     if b64.trim().is_empty() {
         return Err(JwsError::RootNotConfigured);
     }
-    B64_STD.decode(b64.trim()).map_err(|e| JwsError::Base64(e.to_string()))
+    B64_STD
+        .decode(b64.trim())
+        .map_err(|e| JwsError::Base64(e.to_string()))
 }
 
 fn parse_cert(der: &[u8]) -> Result<X509Certificate<'_>, JwsError> {
@@ -398,7 +407,12 @@ mod tests {
     fn non_es256_alg_rejected() {
         let v = bare_verifier();
         let header = br#"{"alg":"RS256","x5c":["x","y"]}"#;
-        let jws = format!("{}.{}.{}", b64url(header), b64url(b"{}"), b64url(&[0u8; 64]));
+        let jws = format!(
+            "{}.{}.{}",
+            b64url(header),
+            b64url(b"{}"),
+            b64url(&[0u8; 64])
+        );
         let r: Result<serde_json::Value, _> = v.verify_and_decode(&jws);
         assert!(matches!(r, Err(JwsError::UnsupportedAlg(a)) if a == "RS256"));
     }
@@ -407,7 +421,12 @@ mod tests {
     fn empty_x5c_rejected() {
         let v = bare_verifier();
         let header = br#"{"alg":"ES256","x5c":[]}"#;
-        let jws = format!("{}.{}.{}", b64url(header), b64url(b"{}"), b64url(&[0u8; 64]));
+        let jws = format!(
+            "{}.{}.{}",
+            b64url(header),
+            b64url(b"{}"),
+            b64url(&[0u8; 64])
+        );
         let r: Result<serde_json::Value, _> = v.verify_and_decode(&jws);
         assert!(matches!(r, Err(JwsError::MissingChain)));
     }
@@ -420,14 +439,22 @@ mod tests {
             B64_STD.encode("not-a-cert-0"),
             B64_STD.encode("not-a-cert-1")
         );
-        let jws = format!("{}.{}.{}", b64url(header.as_bytes()), b64url(b"{}"), b64url(&[0u8; 64]));
+        let jws = format!(
+            "{}.{}.{}",
+            b64url(header.as_bytes()),
+            b64url(b"{}"),
+            b64url(&[0u8; 64])
+        );
         let r: Result<serde_json::Value, _> = v.verify_and_decode(&jws);
         assert!(matches!(r, Err(JwsError::X509(_))), "got: {r:?}");
     }
 
     #[test]
     fn from_pem_rejects_empty() {
-        assert!(matches!(JwsVerifier::from_pem(""), Err(JwsError::RootNotConfigured)));
+        assert!(matches!(
+            JwsVerifier::from_pem(""),
+            Err(JwsError::RootNotConfigured)
+        ));
         assert!(matches!(
             JwsVerifier::from_pem("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n"),
             Err(JwsError::RootNotConfigured)

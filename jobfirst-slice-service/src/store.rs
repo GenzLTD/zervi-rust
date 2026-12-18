@@ -180,7 +180,8 @@ impl Store {
 
 fn load_seed_jobs() -> Result<Vec<SeedJob>> {
     let path = seed_jobs_path();
-    let raw = fs::read_to_string(&path).with_context(|| format!("read seed jobs: {}", path.display()))?;
+    let raw =
+        fs::read_to_string(&path).with_context(|| format!("read seed jobs: {}", path.display()))?;
     let jobs: Vec<SeedJob> = serde_json::from_str(&raw)?;
     Ok(jobs)
 }

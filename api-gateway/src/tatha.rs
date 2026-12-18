@@ -249,7 +249,10 @@ async fn jwks_key(kid: &str, alg: Algorithm) -> Option<DecodingKey> {
     {
         let guard = jwks_cache().read().ok()?;
         if let Some(c) = guard.as_ref() {
-            let fresh = c.fetched_at.map(|t| t.elapsed() < JWKS_TTL).unwrap_or(false);
+            let fresh = c
+                .fetched_at
+                .map(|t| t.elapsed() < JWKS_TTL)
+                .unwrap_or(false);
             if fresh {
                 if let Some(k) = jwk_to_key(&c.keys, kid, alg) {
                     return Some(k);
@@ -532,7 +535,10 @@ pub async fn mbti(State(state): State<AppState>, req: Request) -> Response {
     let base = match env_nonempty(ENV_TATHA_BASE_URL) {
         Some(b) => b.trim_end_matches('/').to_string(),
         None => {
-            error!("🚫 /v1/mbti rejected: {} not configured", ENV_TATHA_BASE_URL);
+            error!(
+                "🚫 /v1/mbti rejected: {} not configured",
+                ENV_TATHA_BASE_URL
+            );
             return (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "tatha upstream not configured",

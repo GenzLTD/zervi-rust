@@ -46,7 +46,10 @@ impl UserService {
             .await?
             .is_some()
         {
-            return Err(AppError::DuplicateEntry(format!("手机号 {} 已被占用", phone)));
+            return Err(AppError::DuplicateEntry(format!(
+                "手机号 {} 已被占用",
+                phone
+            )));
         }
 
         let now = Utc::now().naive_utc();

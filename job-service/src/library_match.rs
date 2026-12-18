@@ -77,7 +77,11 @@ pub fn rank_library_jobs(resume_text: &str, jobs: &[Value]) -> Vec<Value> {
 }
 
 /// 只允许 LLM 给「送入 prompt 的候选」补 reasons/gaps；title/company/score 以库内为准。
-pub fn pin_to_catalog(prompt_ids: &[String], llm_matches: &[Value], fallback: &[Value]) -> Vec<Value> {
+pub fn pin_to_catalog(
+    prompt_ids: &[String],
+    llm_matches: &[Value],
+    fallback: &[Value],
+) -> Vec<Value> {
     let mut by_id: std::collections::BTreeMap<String, Value> = fallback
         .iter()
         .filter_map(|m| {
@@ -96,7 +100,9 @@ pub fn pin_to_catalog(prompt_ids: &[String], llm_matches: &[Value], fallback: &[
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let Some(id) = id else { continue };
-        let Some(mut row) = by_id.remove(&id) else { continue };
+        let Some(mut row) = by_id.remove(&id) else {
+            continue;
+        };
         if let Some(reasons) = string_list(raw.get("reasons")) {
             if !reasons.is_empty() {
                 row["reasons"] = json!(reasons);
@@ -270,10 +276,7 @@ mod tests {
     #[test]
     fn low_score_jobs_are_not_recommended() {
         let jobs = vec![json!({"id": "demo-x", "title": "销售", "desc": "电话销售"})];
-        let ranked = rank_library_jobs(
-            "3年 Rust 后端，负责支付网关核心链路与性能优化。",
-            &jobs,
-        );
+        let ranked = rank_library_jobs("3年 Rust 后端，负责支付网关核心链路与性能优化。", &jobs);
         assert!(ranked.is_empty());
     }
 

@@ -92,10 +92,7 @@ fn format_history(history: &Value) -> String {
         .into_iter()
         .rev()
         .filter_map(|item| {
-            let role = item
-                .get("role")
-                .and_then(|v| v.as_str())
-                .unwrap_or("user");
+            let role = item.get("role").and_then(|v| v.as_str()).unwrap_or("user");
             let text = item
                 .get("content")
                 .or_else(|| item.get("query"))
@@ -140,7 +137,9 @@ async fn try_ollama(query: &str, history: &str) -> Option<String> {
         return None;
     }
     let body: Value = resp.json().await.ok()?;
-    body.get("response").and_then(|v| v.as_str()).map(str::to_string)
+    body.get("response")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
 }
 
 fn local_career_answer(query: &str) -> String {
@@ -190,7 +189,8 @@ mod tests {
         .unwrap();
         assert_eq!(resolve_query(&all), "a");
 
-        let rest: AskBody = serde_json::from_value(json!({"question": "b", "message": "c"})).unwrap();
+        let rest: AskBody =
+            serde_json::from_value(json!({"question": "b", "message": "c"})).unwrap();
         assert_eq!(resolve_query(&rest), "b");
 
         let msg_only: AskBody = serde_json::from_value(json!({"message": "c"})).unwrap();

@@ -266,7 +266,9 @@ mod tests {
         })
         .unwrap();
 
-        let digest = body.get("extraction_digest").expect("应有 extraction_digest");
+        let digest = body
+            .get("extraction_digest")
+            .expect("应有 extraction_digest");
         for key in [
             "memory_used",
             "memory_injected",
@@ -288,7 +290,12 @@ mod tests {
         ] {
             assert!(digest.get(key).is_some(), "digest 缺字段: {key}");
         }
-        for key in ["overall_score", "completeness", "clarity", "professionalism"] {
+        for key in [
+            "overall_score",
+            "completeness",
+            "clarity",
+            "professionalism",
+        ] {
             assert!(
                 digest.get("quality").unwrap().get(key).is_some(),
                 "quality 缺字段: {key}"

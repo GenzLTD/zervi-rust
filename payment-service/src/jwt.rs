@@ -71,14 +71,20 @@ impl AppleJwtConfig {
         let private_key_pem = match std::env::var("APPLE_PRIVATE_KEY_PEM") {
             Ok(pem) if !pem.trim().is_empty() => pem,
             _ => {
-                let path = std::env::var("APPLE_PRIVATE_KEY_PATH")
-                    .map_err(|_| JwtError::MissingConfig("APPLE_PRIVATE_KEY_PEM（或 APPLE_PRIVATE_KEY_PATH）"))?;
+                let path = std::env::var("APPLE_PRIVATE_KEY_PATH").map_err(|_| {
+                    JwtError::MissingConfig("APPLE_PRIVATE_KEY_PEM（或 APPLE_PRIVATE_KEY_PATH）")
+                })?;
                 std::fs::read_to_string(&path)
                     .map_err(|e| JwtError::KeyLoad(format!("read {path:?} failed: {e}")))?
             }
         };
 
-        Ok(Self { issuer_id, key_id, bundle_id, private_key_pem })
+        Ok(Self {
+            issuer_id,
+            key_id,
+            bundle_id,
+            private_key_pem,
+        })
     }
 }
 
@@ -165,9 +171,12 @@ impl AppleJwtSigner {
         };
         let mut header = Header::new(Algorithm::ES256);
         header.kid = Some(self.key_id.clone());
-        let token = encode(&header, &claims, &self.key)
-            .map_err(|e| JwtError::Sign(e.to_string()))?;
-        *guard = Some(CachedToken { token: token.clone(), expires_at: claims.exp });
+        let token =
+            encode(&header, &claims, &self.key).map_err(|e| JwtError::Sign(e.to_string()))?;
+        *guard = Some(CachedToken {
+            token: token.clone(),
+            expires_at: claims.exp,
+        });
         Ok(token)
     }
 }
@@ -238,7 +247,10 @@ mod tests {
         assert_eq!(claims["aud"], "appstoreconnect-v1");
         assert_eq!(claims["iss"], "99b16627-4b6f-4f4d-a1f8-2b6a1d8a7e5f");
         assert_eq!(claims["bid"], "com.yedall.planetx.test");
-        let (iat, exp) = (claims["iat"].as_i64().unwrap(), claims["exp"].as_i64().unwrap());
+        let (iat, exp) = (
+            claims["iat"].as_i64().unwrap(),
+            claims["exp"].as_i64().unwrap(),
+        );
         assert_eq!(exp - iat, DEFAULT_TTL_SECS);
         assert!(exp - iat <= 60 * 60, "必须远离 Apple 60 分钟上限");
     }

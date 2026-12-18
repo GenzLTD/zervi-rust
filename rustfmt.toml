@@ -1,0 +1,4 @@
+# SJ/T draft 《信息技术 程序设计语言 Rust编码规则》规则7.1 注1：
+# 行宽不超过 100，在项目根目录 rustfmt.toml 用 max_width 统一指定。
+max_width = 100
+hard_tabs = false

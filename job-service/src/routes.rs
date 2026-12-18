@@ -20,9 +20,7 @@ use common::looma::{
     consume_daily, fail, now_tz, require_consent, require_tier, resolve_principal, AppState,
     AuthMode, Principal, Resource,
 };
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -34,17 +32,26 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/match", axum::routing::post(match_jobs))
         .route("/v1/jobs/jd-match", axum::routing::post(jd_match))
         .route("/v1/jobs/jd-match/:match_id", get(jd_match_get))
-        .route(
-            "/v1/jobs/jd-deep-match",
-            axum::routing::post(jd_deep_match),
-        )
+        .route("/v1/jobs/jd-deep-match", axum::routing::post(jd_deep_match))
         .route("/v1/jobs/search", get(crate::jobfair::search_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
-        .route("/v1/jobs/seeking/start", axum::routing::post(crate::jobfair::start_seeking))
-        .route("/v1/jobs/seeking/stop", axum::routing::post(crate::jobfair::stop_seeking))
-        .route("/v1/jobs/seeking/status", get(crate::jobfair::seeking_status))
-        .route("/v1/jobfair/check-in", axum::routing::post(crate::checkin::check_in))
+        .route(
+            "/v1/jobs/seeking/start",
+            axum::routing::post(crate::jobfair::start_seeking),
+        )
+        .route(
+            "/v1/jobs/seeking/stop",
+            axum::routing::post(crate::jobfair::stop_seeking),
+        )
+        .route(
+            "/v1/jobs/seeking/status",
+            get(crate::jobfair::seeking_status),
+        )
+        .route(
+            "/v1/jobfair/check-in",
+            axum::routing::post(crate::checkin::check_in),
+        )
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/:job_id", get(job_detail))
         .route("/v1/companies", get(crate::jobfair::list_companies))
@@ -54,19 +61,41 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/v1/favorites",
-            axum::routing::post(crate::jobfair::toggle_favorite).get(crate::jobfair::list_favorites),
+            axum::routing::post(crate::jobfair::toggle_favorite)
+                .get(crate::jobfair::list_favorites),
         )
-        .route("/v1/appointments/sessions", get(crate::jobfair::list_sessions))
-        .route("/v1/appointments/mine", get(crate::jobfair::my_appointments))
+        .route(
+            "/v1/appointments/sessions",
+            get(crate::jobfair::list_sessions),
+        )
+        .route(
+            "/v1/appointments/mine",
+            get(crate::jobfair::my_appointments),
+        )
         .route(
             "/v1/appointments",
             axum::routing::post(crate::jobfair::book_appointment),
         )
-        .route("/v1/resume/online", get(crate::jobfair::get_online_resume).put(crate::jobfair::put_online_resume))
-        .route("/v1/resume/score", axum::routing::post(crate::jobfair::score_resume))
-        .route("/v1/feedback", axum::routing::post(crate::jobfair::submit_feedback))
-        .route("/v1/service-records", get(crate::jobfair::list_service_records))
-        .route("/v1/job-posts", axum::routing::post(create_post).get(list_posts))
+        .route(
+            "/v1/resume/online",
+            get(crate::jobfair::get_online_resume).put(crate::jobfair::put_online_resume),
+        )
+        .route(
+            "/v1/resume/score",
+            axum::routing::post(crate::jobfair::score_resume),
+        )
+        .route(
+            "/v1/feedback",
+            axum::routing::post(crate::jobfair::submit_feedback),
+        )
+        .route(
+            "/v1/service-records",
+            get(crate::jobfair::list_service_records),
+        )
+        .route(
+            "/v1/job-posts",
+            axum::routing::post(create_post).get(list_posts),
+        )
         .route(
             "/v1/job-posts/:post_id",
             axum::routing::put(update_post).delete(delete_post),
@@ -75,7 +104,11 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn auth(state: &AppState, headers: &HeaderMap, mode: AuthMode) -> Result<Principal, Response> {
+async fn auth(
+    state: &AppState,
+    headers: &HeaderMap,
+    mode: AuthMode,
+) -> Result<Principal, Response> {
     resolve_principal(state, headers, mode).await
 }
 
@@ -349,11 +382,7 @@ async fn single_job_match(state: &AppState, headers: &HeaderMap, body: &MatchBod
         status: Set(Some(status.into())),
         chunk_count: Set(None),
         created_at: Set(now_tz()),
-        processed_at: Set(if is_provisional {
-            None
-        } else {
-            Some(now_tz())
-        }),
+        processed_at: Set(if is_provisional { None } else { Some(now_tz()) }),
     }
     .insert(&state.db)
     .await;
@@ -448,15 +477,24 @@ fn match_scores_result(model: Value, provisional: &Value) -> Value {
         .unwrap_or_else(|| fallback("overall").as_f64().unwrap_or(0.0));
     let bullets = match model.get("fit_bullets").and_then(|v| v.as_array()) {
         Some(list) if !list.is_empty() => list.clone(),
-        _ => fallback("fit_bullets").as_array().cloned().unwrap_or_default(),
+        _ => fallback("fit_bullets")
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
     };
     let gaps = match model.get("gap_analysis").and_then(|v| v.as_array()) {
         Some(list) if !list.is_empty() => list.clone(),
-        _ => fallback("gap_analysis").as_array().cloned().unwrap_or_default(),
+        _ => fallback("gap_analysis")
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
     };
     let plan = match model.get("improvement_plan").and_then(|v| v.as_str()) {
         Some(text) if !text.trim().is_empty() => text.trim().to_string(),
-        _ => fallback("improvement_plan").as_str().unwrap_or("").to_string(),
+        _ => fallback("improvement_plan")
+            .as_str()
+            .unwrap_or("")
+            .to_string(),
     };
     let summary = match model.get("summary").and_then(|v| v.as_str()) {
         Some(text) if !text.trim().is_empty() => text.trim().to_string(),
@@ -483,13 +521,10 @@ fn match_scores_result(model: Value, provisional: &Value) -> Value {
 
 /// 后台精修（同步等模型超时/失败时的兜底）：把 scores 契约结果写回匹配记录。
 async fn refine_match_scores(state: &AppState, match_id: i64, jd: &str, resume: &str) {
-    let refined = common::looma::call_llm_unredacted(
-        &state.settings,
-        &match_scores_prompt(jd, resume),
-        0.2,
-    )
-    .await
-    .and_then(|raw| json_block(&raw));
+    let refined =
+        common::looma::call_llm_unredacted(&state.settings, &match_scores_prompt(jd, resume), 0.2)
+            .await
+            .and_then(|raw| json_block(&raw));
     let Some(row) = documents::Entity::find_by_id(match_id)
         .one(&state.db)
         .await
@@ -719,7 +754,10 @@ struct JdDeepMatchBody {
 
 /// looma host `/v1/credit/check-company` 的 QCC 企业数据（只取深度匹配需要的紧凑子集）。
 fn compact_qcc_payload(qcc: &Value) -> Value {
-    let company = qcc.pointer("/extended/company").cloned().unwrap_or(json!({}));
+    let company = qcc
+        .pointer("/extended/company")
+        .cloned()
+        .unwrap_or(json!({}));
     let risk_count = qcc
         .pointer("/extended/risk/count")
         .and_then(|v| v.as_i64())
@@ -757,7 +795,10 @@ async fn qcc_check_company(
             )
         })?;
     let mut req = client
-        .post(format!("{}/v1/credit/check-company", looma_base.trim_end_matches('/')))
+        .post(format!(
+            "{}/v1/credit/check-company",
+            looma_base.trim_end_matches('/')
+        ))
         .json(&serde_json::json!({ "company_name": company_name }));
     if let Some(auth) = auth_header {
         req = req.header("authorization", auth);
@@ -788,7 +829,11 @@ async fn qcc_check_company(
             .and_then(|v| v.as_str())
             .unwrap_or("企业征信查询失败");
         let st = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-        return Err(fail(st, "credit_service_error", format!("{msg} (code={code})")));
+        return Err(fail(
+            st,
+            "credit_service_error",
+            format!("{msg} (code={code})"),
+        ));
     }
     Ok(body)
 }
@@ -845,7 +890,11 @@ async fn jd_deep_match(
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
     else {
-        return fail(StatusCode::UNPROCESSABLE_ENTITY, "unprocessable", "匹配记录缺少 JD 原文");
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unprocessable",
+            "匹配记录缺少 JD 原文",
+        );
     };
     if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
         return r;
@@ -861,7 +910,11 @@ async fn jd_deep_match(
         );
         if let Some(raw) = common::looma::call_llm(&state.settings, &prompt, 0.1).await {
             company_name = json_block(&raw)
-                .and_then(|v| v.get("company").and_then(|c| c.as_str()).map(|s| s.to_string()))
+                .and_then(|v| {
+                    v.get("company")
+                        .and_then(|c| c.as_str())
+                        .map(|s| s.to_string())
+                })
                 .unwrap_or_default()
                 .trim()
                 .to_string();
@@ -871,8 +924,8 @@ async fn jd_deep_match(
     // ── QCC 企业数据（公司名识别失败时该步跳过，ease/distance 置 -1 未知）──
     let mut qcc_compact: Option<Value> = None;
     if !company_name.is_empty() {
-        let looma_base = std::env::var("LOOMA_HOST_BASE_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:5200".into());
+        let looma_base =
+            std::env::var("LOOMA_HOST_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:5200".into());
         let auth_header = headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -916,7 +969,7 @@ async fn jd_deep_match(
         } else {
             body.resident_district.trim().to_string()
         },
-        initial = initial.to_string(),
+        initial = initial,
     );
     let Some(raw) = common::looma::call_llm(&state.settings, &prompt, 0.2).await else {
         return fail(
@@ -980,7 +1033,11 @@ async fn library_match_payload(state: &AppState, resume_text: &str) -> Result<Va
     }
     let prompt_ids: Vec<String> = ranked
         .iter()
-        .filter_map(|m| m.get("job_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .filter_map(|m| {
+            m.get("job_id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
         .collect();
     let matches = if let Some(raw) = common::looma::call_llm_unredacted(
         &state.settings,
@@ -1047,7 +1104,11 @@ async fn seed_demo(
         let model = documents::ActiveModel {
             id: sea_orm::ActiveValue::NotSet,
             title: Set(title.into()),
-            file_path: Set(format!("job/{}/{}", principal.user_id, uuid::Uuid::new_v4())),
+            file_path: Set(format!(
+                "job/{}/{}",
+                principal.user_id,
+                uuid::Uuid::new_v4()
+            )),
             doc_type: Set("job".into()),
             file_size: Set(Some(0)),
             metadata: Set(Some(meta.to_string())),
@@ -1097,7 +1158,11 @@ async fn create_post(
         .map(|r| r.len())
         .unwrap_or(0);
     if count >= limit {
-        return fail(StatusCode::FORBIDDEN, "forbidden", "职位发布数量已达当前档位上限");
+        return fail(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "职位发布数量已达当前档位上限",
+        );
     }
     let id = uuid::Uuid::new_v4().to_string();
     let now = Some(now_tz());
@@ -1108,13 +1173,21 @@ async fn create_post(
         company: Set(Some(body.company.clone())),
         description: Set(Some(body.description.clone())),
         requirements: Set(Some(body.requirements.clone())),
-        status: Set(Some(if body.status.is_empty() { "active".into() } else { body.status })),
+        status: Set(Some(if body.status.is_empty() {
+            "active".into()
+        } else {
+            body.status
+        })),
         created_at: Set(now),
         updated_at: Set(now),
     };
     match model.insert(&state.db).await {
         Ok(row) => (StatusCode::CREATED, Json(post_json(&row))).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "create_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -1168,7 +1241,11 @@ async fn update_post(
     active.updated_at = Set(Some(now_tz()));
     match active.update(&state.db).await {
         Ok(row) => Json(post_json(&row)).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "update_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "update_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -1189,7 +1266,11 @@ async fn delete_post(
     match res {
         Ok(r) if r.rows_affected > 0 => Json(json!({ "ok": true })).into_response(),
         Ok(_) => fail(StatusCode::NOT_FOUND, "not_found", "职位不存在"),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "delete_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "delete_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -1233,7 +1314,8 @@ async fn post_matches(
         sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal)
     });
     let total = matches.len();
-    Json(json!({ "job_post": post_json(&post), "matches": matches, "total": total })).into_response()
+    Json(json!({ "job_post": post_json(&post), "matches": matches, "total": total }))
+        .into_response()
 }
 
 fn keyword_score(post: &job_posts::Model, profile: &str) -> f64 {
@@ -1312,8 +1394,7 @@ async fn load_jobs(state: &AppState) -> Result<Vec<Value>, String> {
             match job.get("requirements").cloned() {
                 Some(Value::Array(_)) => {}
                 Some(Value::String(s)) => {
-                    let items: Vec<Value> =
-                        s.split_whitespace().map(|seg| json!(seg)).collect();
+                    let items: Vec<Value> = s.split_whitespace().map(|seg| json!(seg)).collect();
                     job["requirements"] = Value::Array(items);
                 }
                 _ => {

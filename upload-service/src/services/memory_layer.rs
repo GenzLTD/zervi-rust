@@ -47,10 +47,8 @@ impl MemoryLayer {
             return Self::disabled("MCP_ENABLED=false（记忆层未启用）");
         }
 
-        let mut spec = McpServerSpec::python_module(
-            config.mcp_python.clone(),
-            config.mcp_module.clone(),
-        );
+        let mut spec =
+            McpServerSpec::python_module(config.mcp_python.clone(), config.mcp_module.clone());
         if let Some(cwd) = &config.mcp_cwd {
             spec = spec.with_cwd(cwd.clone());
         }
@@ -97,10 +95,7 @@ impl MemoryLayer {
                 Self::disabled(reason)
             }
             Err(_) => {
-                let reason = format!(
-                    "记忆层启动超时（>{}ms）",
-                    config.mcp_connect_timeout_ms
-                );
+                let reason = format!("记忆层启动超时（>{}ms）", config.mcp_connect_timeout_ms);
                 tracing::warn!("⚠️  {} —— /upload 将跳过记忆继续", reason);
                 Self::disabled(reason)
             }
@@ -152,7 +147,9 @@ impl MemoryLayer {
                 if !client.is_alive() {
                     return Err("记忆层子进程已退出（重启策略未实现）".to_string());
                 }
-                client.remember(content, kind, metadata, importance, actor_role).await
+                client
+                    .remember(content, kind, metadata, importance, actor_role)
+                    .await
             }
         }
     }
@@ -179,7 +176,10 @@ mod tests {
         let err = layer.recall("任意查询", None, 5, None).await.unwrap_err();
         assert!(err.contains("MCP_ENABLED=false"), "实际原因: {err}");
 
-        let err = layer.remember("内容", Some("episodic"), None, None, None).await.unwrap_err();
+        let err = layer
+            .remember("内容", Some("episodic"), None, None, None)
+            .await
+            .unwrap_err();
         assert!(err.contains("MCP_ENABLED=false"), "实际原因: {err}");
     }
 
@@ -206,6 +206,10 @@ mod tests {
         let err = layer.recall("q", None, 5, None).await.unwrap_err();
         assert!(err.contains("记忆层启动失败"), "实际原因: {err}");
         // 子进程都拉不起来时必须**快速失败**，不能卡满 connect timeout
-        assert!(started.elapsed().as_secs() < 3, "耗时 {:?}", started.elapsed());
+        assert!(
+            started.elapsed().as_secs() < 3,
+            "耗时 {:?}",
+            started.elapsed()
+        );
     }
 }

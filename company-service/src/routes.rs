@@ -7,7 +7,9 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use common::entities::{candidates, enterprise_users, enterprises, invite_codes, sales_inquiries, users};
+use common::entities::{
+    candidates, enterprise_users, enterprises, invite_codes, sales_inquiries, users,
+};
 use common::looma::{fail, now_tz, require_tier, resolve_principal, AppState, AuthMode, Principal};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::Deserialize;
@@ -15,20 +17,29 @@ use serde_json::{json, Value};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/v1/enterprise/create", axum::routing::post(create_enterprise))
+        .route(
+            "/v1/enterprise/create",
+            axum::routing::post(create_enterprise),
+        )
         .route("/v1/enterprise/join", axum::routing::post(join_enterprise))
         .route("/v1/enterprise/profile", get(profile))
         .route(
             "/v1/enterprise/candidates",
             get(list_candidates).post(add_candidate),
         )
-        .route("/v1/enterprise/candidates/add", axum::routing::post(add_candidate))
+        .route(
+            "/v1/enterprise/candidates/add",
+            axum::routing::post(add_candidate),
+        )
         .route(
             "/v1/enterprise/candidates/import-share",
             axum::routing::post(import_share),
         )
         .route("/v1/enterprise/candidate/:candidate_id", get(get_candidate))
-        .route("/v1/enterprise/contact-sales", axum::routing::post(contact_sales))
+        .route(
+            "/v1/enterprise/contact-sales",
+            axum::routing::post(contact_sales),
+        )
         .with_state(state)
 }
 
@@ -54,7 +65,11 @@ async fn create_enterprise(
         Err(r) => return r,
     };
     if body.name.trim().is_empty() {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "enterprise name required");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "enterprise name required",
+        );
     }
     // 幂等保护（2026-11-12 Surface 联调发现）：create 原先无归属前置检查，
     // 同账号连建两次会产生 2 个企业 + 2 条成员行，而 membership() 用 .one()
@@ -72,7 +87,11 @@ async fn create_enterprise(
         created_at: Set(now),
     };
     if let Err(e) = ent.insert(&state.db).await {
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string());
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "create_failed",
+            e.to_string(),
+        );
     }
     let link = enterprise_users::ActiveModel {
         id: Set(uuid::Uuid::new_v4().to_string()),
@@ -82,7 +101,11 @@ async fn create_enterprise(
         created_at: Set(now),
     };
     if let Err(e) = link.insert(&state.db).await {
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string());
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "create_failed",
+            e.to_string(),
+        );
     }
     (
         StatusCode::CREATED,
@@ -112,7 +135,11 @@ async fn join_enterprise(
         Err(r) => return r,
     };
     if body.enterprise_id.trim().is_empty() {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "enterprise_id required");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "enterprise_id required",
+        );
     }
     if enterprises::Entity::find_by_id(body.enterprise_id.clone())
         .one(&state.db)
@@ -141,8 +168,14 @@ async fn join_enterprise(
         created_at: Set(Some(now_tz())),
     };
     match link.insert(&state.db).await {
-        Ok(_) => Json(json!({ "enterprise_id": body.enterprise_id, "role": "member" })).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "join_failed", e.to_string()),
+        Ok(_) => {
+            Json(json!({ "enterprise_id": body.enterprise_id, "role": "member" })).into_response()
+        }
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "join_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -243,17 +276,33 @@ async fn add_candidate(
     let row = candidates::ActiveModel {
         id: Set(uuid::Uuid::new_v4().to_string()),
         enterprise_id: Set(link.enterprise_id),
-        user_id: Set(if body.user_id.is_empty() { None } else { Some(body.user_id) }),
+        user_id: Set(if body.user_id.is_empty() {
+            None
+        } else {
+            Some(body.user_id)
+        }),
         name: Set(body.name),
-        email: Set(if body.email.is_empty() { None } else { Some(body.email) }),
-        phone: Set(if body.phone.is_empty() { None } else { Some(body.phone) }),
+        email: Set(if body.email.is_empty() {
+            None
+        } else {
+            Some(body.email)
+        }),
+        phone: Set(if body.phone.is_empty() {
+            None
+        } else {
+            Some(body.phone)
+        }),
         status: Set(Some("new".into())),
         profile_data: Set(None),
         created_at: Set(Some(now_tz())),
     };
     match row.insert(&state.db).await {
         Ok(saved) => (StatusCode::CREATED, Json(candidate_json(&saved))).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "create_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -274,7 +323,11 @@ async fn import_share(
     };
     let code = body.share_code.trim().to_uppercase();
     if code.is_empty() {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "share_code required");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "share_code required",
+        );
     }
     let Some(link) = membership(&state, &principal.user_id).await else {
         return fail(StatusCode::NOT_FOUND, "not_found", "请先创建或加入企业");
@@ -323,7 +376,11 @@ async fn import_share(
     };
     match row.insert(&state.db).await {
         Ok(saved) => (StatusCode::CREATED, Json(candidate_json(&saved))).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "import_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "import_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -369,13 +426,25 @@ async fn contact_sales(
             Some(body.contact_phone)
         }),
         scale: Set(None),
-        message: Set(if body.message.is_empty() { None } else { Some(body.message) }),
+        message: Set(if body.message.is_empty() {
+            None
+        } else {
+            Some(body.message)
+        }),
         status: Set(Some("new".into())),
         created_at: Set(Some(now_tz())),
     };
     match row.insert(&state.db).await {
-        Ok(saved) => (StatusCode::CREATED, Json(json!({ "id": saved.id, "status": saved.status }))).into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string()),
+        Ok(saved) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": saved.id, "status": saved.status })),
+        )
+            .into_response(),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "create_failed",
+            e.to_string(),
+        ),
     }
 }
 

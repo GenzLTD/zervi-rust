@@ -116,7 +116,16 @@ pub async fn upload_single(
                 Some("A/B 对照组：X-Memory-Mode: off（仅测量面开启时生效）".to_string());
             tracing::info!("🧪 A/B 对照组：本请求跳过记忆（recall / remember 均不调）");
         } else {
-            match state.memory.recall(&recall_query, Some("episodic"), 5, Some(claims.role.as_str())).await {
+            match state
+                .memory
+                .recall(
+                    &recall_query,
+                    Some("episodic"),
+                    5,
+                    Some(claims.role.as_str()),
+                )
+                .await
+            {
                 Ok(hits) => {
                     tracing::info!("🧠 记忆命中 {} 条（query={}）", hits.len(), recall_query);
                     if state.config.memory_prompt_injection {
@@ -196,8 +205,15 @@ pub async fn upload_single(
         // 内容刻意不含手机/邮箱等联系方式 —— 那些已在上传库里；记忆体只留
         // 「可复用的画像」，metadata 标 privacy_tier=L0_PII 让合规层识别。
         if memory_used {
-            let skills = processed.extracted_info.skills.iter().take(10).cloned().collect::<Vec<_>>();
-            let content = format!(
+            let skills = processed
+                .extracted_info
+                .skills
+                .iter()
+                .take(10)
+                .cloned()
+                .collect::<Vec<_>>();
+            let content =
+                format!(
                 "上传简历「{}」（分类={:?}）：整体质量 {}/100（完整度 {}，清晰度 {}，专业度 {}）；\
                  教育 {} 项、工作 {} 项；技能：{}",
                 file_name,
@@ -222,7 +238,13 @@ pub async fn upload_single(
 
             match state
                 .memory
-                .remember(&content, Some("episodic"), Some(metadata), Some(0.6), Some(claims.role.as_str()))
+                .remember(
+                    &content,
+                    Some("episodic"),
+                    Some(metadata),
+                    Some(0.6),
+                    Some(claims.role.as_str()),
+                )
                 .await
             {
                 Ok(id) => tracing::info!("🧠 记忆已写入: {}", id),

@@ -216,9 +216,7 @@ impl AppStoreClient {
         let mut revision: Option<String> = None;
         loop {
             let path = match &revision {
-                Some(r) => format!(
-                    "/inApps/v1/history/{original_transaction_id}?revision={r}"
-                ),
+                Some(r) => format!("/inApps/v1/history/{original_transaction_id}?revision={r}"),
                 None => format!("/inApps/v1/history/{original_transaction_id}"),
             };
             let raw = self.get_raw(&path).await?;
@@ -252,13 +250,20 @@ mod tests {
         for e in [Environment::Sandbox, Environment::Production] {
             assert_eq!(Environment::parse(e.as_str()), Some(e));
         }
-        assert_eq!(Environment::parse("sandbox"), None, "大小写敏感：Apple 精确返回 Sandbox/Production");
+        assert_eq!(
+            Environment::parse("sandbox"),
+            None,
+            "大小写敏感：Apple 精确返回 Sandbox/Production"
+        );
         assert_eq!(Environment::parse(""), None);
     }
 
     #[test]
     fn sandbox_and_prod_hosts_differ() {
-        assert_ne!(Environment::Sandbox.base_url(), Environment::Production.base_url());
+        assert_ne!(
+            Environment::Sandbox.base_url(),
+            Environment::Production.base_url()
+        );
         assert!(Environment::Sandbox.base_url().contains("sandbox"));
     }
 

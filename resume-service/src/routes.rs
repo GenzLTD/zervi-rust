@@ -33,8 +33,8 @@ use axum::{
 };
 use common::entities::{documents, enterprises, resume_blacklist};
 use common::looma::{
-    consume_daily, fail, now_tz, require_consent, resolve_principal, AppState,
-    AuthMode, Principal, Resource,
+    consume_daily, fail, now_tz, require_consent, resolve_principal, AppState, AuthMode, Principal,
+    Resource,
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
@@ -70,9 +70,7 @@ pub fn router(state: AppState) -> Router {
         // 三条方法共用 :resume_id；静态段已在上方注册，axum 优先精确匹配。
         .route(
             "/v1/resume/:resume_id",
-            get(detail_resume)
-                .put(update_resume)
-                .delete(delete_resume),
+            get(detail_resume).put(update_resume).delete(delete_resume),
         )
         .with_state(state)
 }
@@ -138,7 +136,11 @@ async fn parse_resume(
     };
     let text = body.text.trim().to_string();
     if text.is_empty() {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "resume text required");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "resume text required",
+        );
     }
     if let Err(r) = consume_daily(&state, &principal, Resource::ResumeParse).await {
         return r;
@@ -199,13 +201,7 @@ async fn upload_resume(
     // 先落库再返回。提取要等本机模型，冷启动能到几十秒；终端上传任务等不到最终
     // HTTP 状态就会报 Request failed，连接还被网关的无超时读体挂住。
     let (id, _) = match insert_resume(
-        &state,
-        &principal,
-        &filename,
-        &markdown,
-        None,
-        "uploaded",
-        None,
+        &state, &principal, &filename, &markdown, None, "uploaded", None,
     )
     .await
     {
@@ -268,15 +264,27 @@ async fn ingest_resume(
     };
     let markdown = body.markdown.trim().to_string();
     if markdown.is_empty() {
-        return fail(StatusCode::BAD_REQUEST, "bad_request", "markdown is required");
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "markdown is required",
+        );
     }
     let filename = if body.filename.trim().is_empty() {
         "resume_ingest.txt".into()
     } else {
         body.filename
     };
-    let api_status = if body.extracted.is_some() { "processed" } else { "stored" };
-    let doc_status = if body.extracted.is_some() { "processed" } else { "uploaded" };
+    let api_status = if body.extracted.is_some() {
+        "processed"
+    } else {
+        "stored"
+    };
+    let doc_status = if body.extracted.is_some() {
+        "processed"
+    } else {
+        "uploaded"
+    };
     let fp = resume_content_fp(&principal.user_id, &markdown);
     if let Some(id) = find_resume_id_by_fp(&state, &principal.user_id, &fp).await {
         return Json(json!({
@@ -350,7 +358,12 @@ async fn improve_resume(
     let text: String = if !resume_text.is_empty() {
         resume_text.chars().take(4000).collect()
     } else {
-        body.extracted.unwrap().to_string().chars().take(4000).collect()
+        body.extracted
+            .unwrap()
+            .to_string()
+            .chars()
+            .take(4000)
+            .collect()
     };
     let focus = body.focus.trim().to_lowercase();
     let focus_prompt = match focus.as_str() {
@@ -365,7 +378,11 @@ async fn improve_resume(
     match common::looma::call_llm(&state.settings, &prompt, 0.3).await {
         Some(raw) => match parse_json_block(&raw) {
             Some(improvements) => Json(json!({ "improvements": improvements })).into_response(),
-            None => fail(StatusCode::INTERNAL_SERVER_ERROR, "improve_failed", "AI 返回了内容但未能解析为有效 JSON"),
+            None => fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "improve_failed",
+                "AI 返回了内容但未能解析为有效 JSON",
+            ),
         },
         None => fail(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -986,14 +1003,21 @@ fn grant_expired(grant: &Value, now: chrono::DateTime<chrono::FixedOffset>) -> b
 /// 从 metadata.permission.grants 拆（未过期, 已过期）。
 /// 归一化失败的脏行：不进 live 也不进 expired（permission_json 同口径直接过滤掉）。
 /// `pub(crate)`：后台清扫 `sweep` 必须用同一套判定，不许另写一份。
-pub(crate) fn partition_grants(meta: &Value, now: chrono::DateTime<chrono::FixedOffset>) -> (Vec<Value>, Vec<Value>) {
+pub(crate) fn partition_grants(
+    meta: &Value,
+    now: chrono::DateTime<chrono::FixedOffset>,
+) -> (Vec<Value>, Vec<Value>) {
     let mut live = Vec::new();
     let mut expired = Vec::new();
     let grants = meta
         .get("permission")
         .and_then(|p| p.get("grants"))
         .and_then(|g| g.as_array())
-        .map(|arr| arr.iter().filter_map(|v| normalize_grant(v).ok()).collect::<Vec<_>>())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| normalize_grant(v).ok())
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     for g in grants {
         if grant_expired(&g, now) {
@@ -1022,7 +1046,13 @@ async fn find_owned_resume(
         .filter(owner_filter(user_id))
         .one(&state.db)
         .await
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()))?
+        .map_err(|e| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e.to_string(),
+            )
+        })?
         .ok_or_else(|| fail(StatusCode::NOT_FOUND, "not_found", "简历不存在"))
 }
 
@@ -1031,14 +1061,7 @@ async fn detail_resume(
     headers: HeaderMap,
     Path(resume_id): Path<String>,
 ) -> Response {
-    let principal = match gate(
-        &state,
-        &headers,
-        AuthMode::Required,
-        Some("jobseeker_core"),
-    )
-    .await
-    {
+    let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1072,14 +1095,7 @@ async fn update_resume(
     Path(resume_id): Path<String>,
     Json(body): Json<UpdateBody>,
 ) -> Response {
-    let principal = match gate(
-        &state,
-        &headers,
-        AuthMode::Required,
-        Some("jobseeker_core"),
-    )
-    .await
-    {
+    let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1165,10 +1181,13 @@ pub(crate) async fn persist_document(
         created_at: Set(row.created_at),
         processed_at: Set(row.processed_at),
     };
-    active
-        .update(&state.db)
-        .await
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, "update_failed", e.to_string()))
+    active.update(&state.db).await.map_err(|e| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "update_failed",
+            e.to_string(),
+        )
+    })
 }
 
 /// 仅 owner 可读完整授权面（契约 permission_semantics.note）：
@@ -1178,14 +1197,7 @@ async fn get_permission(
     headers: HeaderMap,
     Path(resume_id): Path<String>,
 ) -> Response {
-    let principal = match gate(
-        &state,
-        &headers,
-        AuthMode::Required,
-        Some("jobseeker_core"),
-    )
-    .await
-    {
+    let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1234,20 +1246,19 @@ async fn put_permission(
     Path(resume_id): Path<String>,
     Json(body): Json<PermissionBody>,
 ) -> Response {
-    let principal = match gate(
-        &state,
-        &headers,
-        AuthMode::Required,
-        Some("jobseeker_core"),
-    )
-    .await
-    {
+    let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
         Err(r) => return r,
     };
     let visibility = match body.visibility.as_deref() {
         Some(v) if VISIBILITY_VALUES.contains(&v) => v.to_string(),
-        Some(v) => return fail(StatusCode::BAD_REQUEST, "bad_request", format!("visibility 非法：{v}")),
+        Some(v) => {
+            return fail(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                format!("visibility 非法：{v}"),
+            )
+        }
         None => return fail(StatusCode::BAD_REQUEST, "bad_request", "visibility 必填"),
     };
     let grants = match &body.grants {
@@ -1260,7 +1271,10 @@ async fn put_permission(
     // 写前惰性清理：校验（含去重）后剔除已过期条目，不让过期授权借 PUT 复活。
     // 归一化在 parse_grants 已做，这里只按 expires_at 过滤。
     let now = now_tz();
-    let grants: Vec<Value> = grants.into_iter().filter(|g| !grant_expired(g, now)).collect();
+    let grants: Vec<Value> = grants
+        .into_iter()
+        .filter(|g| !grant_expired(g, now))
+        .collect();
     let id = match parse_resume_id(&resume_id) {
         Ok(id) => id,
         Err(r) => return r,
@@ -1312,7 +1326,11 @@ async fn delete_resume(
             Json(json!({ "message": "deleted", "resume_id": resume_id })).into_response()
         }
         Ok(_) => fail(StatusCode::NOT_FOUND, "not_found", "简历不存在"),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "delete_failed", e.to_string()),
+        Err(e) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "delete_failed",
+            e.to_string(),
+        ),
     }
 }
 
@@ -1325,11 +1343,7 @@ async fn insert_resume(
     doc_status: &str,
     content_fp: Option<&str>,
 ) -> Result<(String, String), Response> {
-    let owner = if principal.guest {
-        principal.user_id.clone()
-    } else {
-        principal.user_id.clone()
-    };
+    let owner = principal.user_id.clone();
     let mut meta = json!({
         "markdown": markdown,
         "user_id": owner,
@@ -1375,7 +1389,11 @@ async fn insert_resume(
 }
 
 /// 后台提取完成后把结构化结果写回已入库的简历。失败只记日志，不回滚正文。
-async fn attach_extracted(state: &AppState, resume_id: i64, extracted: &Value) -> Result<(), String> {
+async fn attach_extracted(
+    state: &AppState,
+    resume_id: i64,
+    extracted: &Value,
+) -> Result<(), String> {
     let Some(row) = documents::Entity::find_by_id(resume_id)
         .one(&state.db)
         .await
@@ -1389,10 +1407,7 @@ async fn attach_extracted(state: &AppState, resume_id: i64, extracted: &Value) -
     active.metadata = Set(Some(meta.to_string()));
     active.status = Set(Some("processed".into()));
     active.processed_at = Set(Some(now_tz()));
-    active
-        .update(&state.db)
-        .await
-        .map_err(|e| e.to_string())?;
+    active.update(&state.db).await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -1485,8 +1500,8 @@ async fn fetch_library_matches(headers: &HeaderMap, resume_text: &str) -> Value 
             "match_status": "no_fit",
         });
     }
-    let origin = std::env::var("JOB_SERVICE_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:3004".into());
+    let origin =
+        std::env::var("JOB_SERVICE_URL").unwrap_or_else(|_| "http://127.0.0.1:3004".into());
     let url = format!("{}/v1/jobs/match", origin.trim_end_matches('/'));
     let mut req = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))

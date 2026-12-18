@@ -233,7 +233,8 @@ fn activate(
 }
 
 fn require_tier(tx: &TransactionInfo) -> Result<&'static str, StateMachineError> {
-    tier_for_product(&tx.product_id).ok_or_else(|| StateMachineError::UnknownProduct(tx.product_id.clone()))
+    tier_for_product(&tx.product_id)
+        .ok_or_else(|| StateMachineError::UnknownProduct(tx.product_id.clone()))
 }
 
 fn require_expires(tx: &TransactionInfo) -> Result<i64, StateMachineError> {
@@ -289,7 +290,12 @@ mod tests {
         }
     }
 
-    fn act(t: &str, sub: Option<&str>, tx: &TransactionInfo, r: Option<&RenewalInfo>) -> StateTransition {
+    fn act(
+        t: &str,
+        sub: Option<&str>,
+        tx: &TransactionInfo,
+        r: Option<&RenewalInfo>,
+    ) -> StateTransition {
         transition(t, sub, tx, r).unwrap()
     }
 
@@ -318,7 +324,12 @@ mod tests {
     fn subscribed_activates() {
         // 首次订阅 / 重新订阅：与 DID_RENEW 同为 Activate 语义。
         for sub in [None, Some("INITIAL_BUY"), Some("RESUBSCRIBE")] {
-            let t = act(notification_type::SUBSCRIBED, sub, &tx("supporter_monthly"), None);
+            let t = act(
+                notification_type::SUBSCRIBED,
+                sub,
+                &tx("supporter_monthly"),
+                None,
+            );
             assert!(
                 matches!(&t.action, SubscriptionAction::Activate { tier, .. } if tier == "supporter"),
                 "SUBSCRIBED {sub:?} 应产出 Activate"
@@ -394,8 +405,14 @@ mod tests {
             &tx("supporter_monthly"),
             Some(&renewal(0, None)),
         );
-        assert_eq!(on.action, SubscriptionAction::UpdateRenewal { auto_renew: true });
-        assert_eq!(off.action, SubscriptionAction::UpdateRenewal { auto_renew: false });
+        assert_eq!(
+            on.action,
+            SubscriptionAction::UpdateRenewal { auto_renew: true }
+        );
+        assert_eq!(
+            off.action,
+            SubscriptionAction::UpdateRenewal { auto_renew: false }
+        );
     }
 
     #[test]
@@ -418,7 +435,10 @@ mod tests {
             &tx("supporter_monthly"),
             Some(&renewal(1, None)),
         );
-        assert_eq!(t.action, SubscriptionAction::UpdateRenewal { auto_renew: true });
+        assert_eq!(
+            t.action,
+            SubscriptionAction::UpdateRenewal { auto_renew: true }
+        );
     }
 
     #[test]
@@ -431,17 +451,26 @@ mod tests {
         );
         assert_eq!(
             t.action,
-            SubscriptionAction::Expire { reason: Some("GRACE_PERIOD_EXPIRED".into()) }
+            SubscriptionAction::Expire {
+                reason: Some("GRACE_PERIOD_EXPIRED".into())
+            }
         );
     }
 
     #[test]
     fn expired_carries_apple_subtype() {
         for sub in ["VOLUNTARY", "BILLING_RETRY", "PRICE_INCREASE"] {
-            let t = act(notification_type::EXPIRED, Some(sub), &tx("pro_monthly"), None);
+            let t = act(
+                notification_type::EXPIRED,
+                Some(sub),
+                &tx("pro_monthly"),
+                None,
+            );
             assert_eq!(
                 t.action,
-                SubscriptionAction::Expire { reason: Some(sub.to_string()) }
+                SubscriptionAction::Expire {
+                    reason: Some(sub.to_string())
+                }
             );
         }
     }
