@@ -63,7 +63,7 @@ TATHA_BASE_URL=http://127.0.0.1:8010
 
 `WECHAT_DEV_MODE=1` 是本地联调专用：`/v1/auth/wechat` 不调微信接口，任意 code 都换出 openid。不写它、又配了 `WECHAT_APPID` / `WECHAT_APP_SECRET` 时，网关默认**拒绝**登录（fail closed），要直连 `jscode2session` 得再显式写 `WECHAT_DIRECT_EXCHANGE=1`。删掉 `WECHAT_APPID` / `WECHAT_APP_SECRET` 则回到开发态。
 
-招聘会演示数据（演示企业、演示场次）默认只在 `ZERVI_DEV_AUTH=1` 时灌；只想起 job-service 不灌演示数据，把 `ZERVI_DEV_AUTH` 去掉。云端库要在非开发态灌演示数据时显式 `JOBFAIR_SEED_DEMO=1`。建表失败只记日志、不拦启动，所以这个开关在缺表时也不报错。
+招聘会演示数据只在 `ZERVI_DEV_AUTH=1` 或 `JOBFAIR_SEED_DEMO=1`，并且企业、场次、岗位三张表都为空时灌入。库里已有云端快照时不再补种演示场次。建表失败只记日志、不拦启动。
 
 ## 数据库
 

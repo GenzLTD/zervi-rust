@@ -82,8 +82,28 @@ async fn list_jobs(
     crate::jobfair::list_jobs(State(state), headers, Query(q)).await
 }
 
-async fn recommend_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    list_jobs(State(state), headers, Query(Default::default())).await
+#[derive(Deserialize, Default)]
+struct RecommendQuery {
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+/// `GET /v1/jobs/recommend`。106 未登录是 401，这里同样要求登录。
+/// `limit` 缺省 10、上限 100；不再把空查询丢给列表接口（那会忽略 limit 并返回整表）。
+async fn recommend_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<RecommendQuery>,
+) -> Response {
+    if let Err(resp) = auth(&state, &headers, AuthMode::Required).await {
+        return resp;
+    }
+    let wire = crate::jobfair::JobsWireQuery {
+        page: Some(1),
+        page_size: Some(crate::jobfair::recommend_limit(q.limit)),
+        ..Default::default()
+    };
+    crate::jobfair::list_jobs(State(state), headers, Query(wire)).await
 }
 
 async fn job_detail(

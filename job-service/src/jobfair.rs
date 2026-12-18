@@ -63,9 +63,9 @@ fn upcoming_demo_sessions() -> Vec<(String, String, String, String, i32, String)
     .collect()
 }
 
-/// 演示数据开关：只有开发态（`ZERVI_DEV_AUTH=1`）或显式 `JOBFAIR_SEED_DEMO=1` 才灌
-/// 演示企业/演示场次。客户手上的终端机默认不往用户库里写假企业、假场次——目录数据由
-/// 云服务在用户开启招聘会服务权限后下发（见 `docs/handoff/jobfair-terminal-data-authority-*.md`）。
+/// 演示数据开关：只有开发态（`ZERVI_DEV_AUTH=1`）或显式 `JOBFAIR_SEED_DEMO=1`，
+/// 且企业、场次、岗位三张表都是空的，才灌演示数据。已有云端快照时不再补种，
+/// 避免过期真场次旁边再长出可预约的假场次。
 fn env_truthy(key: &str) -> bool {
     matches!(
         std::env::var(key).ok().as_deref(),
@@ -75,6 +75,16 @@ fn env_truthy(key: &str) -> bool {
 
 fn seed_demo_enabled() -> bool {
     env_truthy("JOBFAIR_SEED_DEMO") || env_truthy("ZERVI_DEV_AUTH")
+}
+
+/// 三张表都空才允许灌演示数据。任一表已有行（含已过期的真场次、云端岗位）都跳过。
+fn demo_seed_allowed(companies: i64, sessions: i64, jobs: i64) -> bool {
+    companies == 0 && sessions == 0 && jobs == 0
+}
+
+/// `GET /v1/jobs/recommend?limit=`。缺省 10，与 106 的 top-10 相同；上限与列表 `page_size` 相同。
+pub(crate) fn recommend_limit(raw: Option<i64>) -> i64 {
+    raw.unwrap_or(10).clamp(1, 100)
 }
 
 pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
@@ -96,7 +106,7 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
     if seed_demo_enabled() {
         seed_if_empty(state).await?;
     } else {
-        tracing::info!("jobfair: 跳过演示企业与演示场次（未开 JOBFAIR_SEED_DEMO / ZERVI_DEV_AUTH）");
+        tracing::info!("jobfair: 跳过演示数据（未开 JOBFAIR_SEED_DEMO / ZERVI_DEV_AUTH）");
     }
     Ok(())
 }
@@ -108,60 +118,70 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
         vec![],
     )
     .await?;
-    if companies == 0 {
-        for (id, name, booth, industry, city, attendance) in DEMO_COMPANIES {
-            state
-                .db
-                .execute(Statement::from_sql_and_values(
-                    DatabaseBackend::Postgres,
-                    "INSERT INTO companies (id, name, booth_no, industry, city, attendance) \
-                     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
-                    [
-                        (*id).into(),
-                        (*name).into(),
-                        (*booth).into(),
-                        (*industry).into(),
-                        (*city).into(),
-                        (*attendance).into(),
-                    ],
-                ))
-                .await?;
-        }
-        tracing::info!("jobfair: seeded {} demo companies", DEMO_COMPANIES.len());
-    }
-    let now_s = shanghai_now_stamp();
-    let bookable: i64 = scalar_i64(
+    let sessions: i64 = scalar_i64(
         state,
-        "SELECT COUNT(*)::bigint AS n FROM appointment_sessions \
-         WHERE COALESCE(status, 'open') = 'open' \
-           AND (deadline IS NULL OR btrim(deadline) = '' OR deadline >= $1)",
-        vec![now_s.into()],
+        "SELECT COUNT(*)::bigint AS n FROM appointment_sessions",
+        vec![],
     )
     .await?;
-    if bookable == 0 {
-        let sessions = upcoming_demo_sessions();
-        let n = sessions.len();
-        for (id, venue, date, slot, capacity, deadline) in sessions {
-            state
-                .db
-                .execute(Statement::from_sql_and_values(
-                    DatabaseBackend::Postgres,
-                    "INSERT INTO appointment_sessions \
-                     (id, venue, date, time_slot, capacity, booked_count, deadline, status) \
-                     VALUES ($1, $2, $3, $4, $5, 0, $6, 'open') ON CONFLICT (id) DO NOTHING",
-                    [
-                        id.into(),
-                        venue.into(),
-                        date.into(),
-                        slot.into(),
-                        capacity.into(),
-                        deadline.into(),
-                    ],
-                ))
-                .await?;
-        }
-        tracing::info!("jobfair: seeded {n} upcoming appointment sessions");
+    let jobs: i64 = scalar_i64(
+        state,
+        "SELECT COUNT(*)::bigint AS n FROM documents WHERE doc_type = 'job'",
+        vec![],
+    )
+    .await?;
+    if !demo_seed_allowed(companies, sessions, jobs) {
+        tracing::info!(
+            companies,
+            sessions,
+            jobs,
+            "jobfair: 跳过演示数据（目录非空，不与已有快照混库）"
+        );
+        return Ok(());
     }
+    for (id, name, booth, industry, city, attendance) in DEMO_COMPANIES {
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "INSERT INTO companies (id, name, booth_no, industry, city, attendance) \
+                 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+                [
+                    (*id).into(),
+                    (*name).into(),
+                    (*booth).into(),
+                    (*industry).into(),
+                    (*city).into(),
+                    (*attendance).into(),
+                ],
+            ))
+            .await?;
+    }
+    let demo_sessions = upcoming_demo_sessions();
+    let n = demo_sessions.len();
+    for (id, venue, date, slot, capacity, deadline) in demo_sessions {
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "INSERT INTO appointment_sessions \
+                 (id, venue, date, time_slot, capacity, booked_count, deadline, status) \
+                 VALUES ($1, $2, $3, $4, $5, 0, $6, 'open') ON CONFLICT (id) DO NOTHING",
+                [
+                    id.into(),
+                    venue.into(),
+                    date.into(),
+                    slot.into(),
+                    capacity.into(),
+                    deadline.into(),
+                ],
+            ))
+            .await?;
+    }
+    tracing::info!(
+        "jobfair: seeded {} demo companies and {n} upcoming appointment sessions",
+        DEMO_COMPANIES.len()
+    );
     Ok(())
 }
 
@@ -621,7 +641,8 @@ async fn build_jobs_payload(
     }))
 }
 
-/// `GET /v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 与 `/v1/jobs/recommend` 共用入口。
+/// `GET /v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs` 共用入口。
+/// `/v1/jobs/recommend` 不走这里：它要求登录，并且只返回 `limit` 条。
 /// 原先 routes.rs 里的 list/search 只回 `{jobs,total}` 且不认分页/招聘会池，
 /// 招聘会页带 `scene=jobfair&page=&page_size=` 打过来时等于没生效。
 pub(crate) async fn list_jobs(
@@ -1471,14 +1492,6 @@ fn session_json(row: &sea_orm::QueryResult) -> Value {
     })
 }
 
-fn shanghai_now_stamp() -> String {
-    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-    chrono::Utc::now()
-        .with_timezone(&tz)
-        .format("%Y-%m-%d %H:%M")
-        .to_string()
-}
-
 fn past_deadline(deadline: &str) -> bool {
     let deadline = deadline.trim();
     if deadline.len() < 16 {
@@ -1772,8 +1785,8 @@ fn int(row: &sea_orm::QueryResult, col: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        appointment_record_json, normalize_doc, normalize_role, past_deadline, score_doc,
-        session_label_of, upcoming_demo_sessions,
+        appointment_record_json, demo_seed_allowed, normalize_doc, normalize_role, past_deadline,
+        recommend_limit, score_doc, session_label_of, upcoming_demo_sessions,
     };
     use serde_json::json;
 
@@ -1864,6 +1877,23 @@ mod tests {
     #[test]
     fn short_deadline_is_not_closed() {
         assert!(!past_deadline(""));
+    }
+
+    #[test]
+    fn demo_seed_skips_when_any_catalog_table_has_rows() {
+        assert!(demo_seed_allowed(0, 0, 0));
+        assert!(!demo_seed_allowed(929, 4, 3421));
+        assert!(!demo_seed_allowed(929, 0, 0));
+        assert!(!demo_seed_allowed(0, 4, 0));
+        assert!(!demo_seed_allowed(0, 0, 5));
+    }
+
+    #[test]
+    fn recommend_limit_defaults_to_ten_and_caps_at_100() {
+        assert_eq!(recommend_limit(None), 10);
+        assert_eq!(recommend_limit(Some(3)), 3);
+        assert_eq!(recommend_limit(Some(0)), 1);
+        assert_eq!(recommend_limit(Some(5000)), 100);
     }
 
     #[test]
