@@ -3,16 +3,16 @@ use reqwest::multipart::{Form, Part};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct PaddleOCRResponse {
+pub struct PaddleOcrResponse {
     pub success: bool,
     pub code: i32,
     pub message: String,
     #[serde(default)]
-    pub data: Option<OCRData>,
+    pub data: Option<OcrData>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct OCRData {
+pub struct OcrData {
     pub text: String,
     pub text_length: usize,
     pub line_count: usize,
@@ -21,12 +21,12 @@ pub struct OCRData {
 }
 
 /// PaddleOCR客户端
-pub struct PaddleOCRClient {
+pub struct PaddleOcrClient {
     base_url: String,
     client: reqwest::Client,
 }
 
-impl PaddleOCRClient {
+impl PaddleOcrClient {
     pub fn new(base_url: String) -> Self {
         Self {
             base_url,
@@ -63,7 +63,7 @@ impl PaddleOCRClient {
                 AppError::InternalServerError(format!("OCR服务请求失败: {}", e))
             })?;
 
-        let ocr_response: PaddleOCRResponse = response.json().await.map_err(|e| {
+        let ocr_response: PaddleOcrResponse = response.json().await.map_err(|e| {
             tracing::error!("解析PaddleOCR响应失败: {}", e);
             AppError::InternalServerError(format!("OCR响应解析失败: {}", e))
         })?;
@@ -121,7 +121,7 @@ impl PaddleOCRClient {
                 AppError::InternalServerError(format!("快速OCR失败: {}", e))
             })?;
 
-        let ocr_response: PaddleOCRResponse = response.json().await.map_err(|e| {
+        let ocr_response: PaddleOcrResponse = response.json().await.map_err(|e| {
             tracing::warn!("解析快速OCR响应失败: {}", e);
             AppError::InternalServerError(format!("响应解析失败: {}", e))
         })?;
@@ -179,7 +179,7 @@ mod tests {
     #[tokio::test]
     #[ignore] // 需要PaddleOCR服务运行
     async fn test_health_check() {
-        let client = PaddleOCRClient::new("http://localhost:8080".to_string());
+        let client = PaddleOcrClient::new("http://localhost:8080".to_string());
         let result = client.health_check().await;
         assert!(result.is_ok());
     }

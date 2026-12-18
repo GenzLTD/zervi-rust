@@ -29,7 +29,7 @@ use services::{
 };
 // 进程内 GGUF 推理客户端（仅 `--features local-llm` 时存在）
 #[cfg(feature = "local-llm")]
-use services::local_llm_client::LocalLLMClient;
+use services::local_llm_client::LocalLlmClient;
 use utils::jwt::JwtService;
 
 /// 上传服务的请求状态。
@@ -90,7 +90,7 @@ fn build_remote_processor(config: &Config) -> anyhow::Result<Arc<DocumentProcess
 fn build_local_processor(config: &Config) -> anyhow::Result<Arc<DocumentProcessor>> {
     tracing::info!("🔒 使用本地 LLM（自主可控模式）");
 
-    let local_llm = LocalLLMClient::new(
+    let local_llm = LocalLlmClient::new(
         &config.local_llm_model_path,
         Some(config.local_llm_context_size),
         config.local_llm_n_threads,

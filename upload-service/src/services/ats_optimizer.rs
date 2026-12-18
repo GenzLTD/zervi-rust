@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use super::deepseek_client::DeepSeekClient;
 
 /// ATS优化分析器
-pub struct ATSOptimizer {
+pub struct AtsOptimizer {
     deepseek: DeepSeekClient,
 }
 
-impl ATSOptimizer {
+impl AtsOptimizer {
     pub fn new(deepseek: DeepSeekClient) -> Self {
         Self { deepseek }
     }
@@ -17,7 +17,7 @@ impl ATSOptimizer {
         &self,
         resume_text: &str,
         job_description: Option<&str>,
-    ) -> Result<ATSAnalysis, anyhow::Error> {
+    ) -> Result<AtsAnalysis, anyhow::Error> {
         tracing::info!("📊 开始ATS兼容性分析");
 
         let prompt = Self::build_ats_analysis_prompt(resume_text, job_description);
@@ -40,7 +40,7 @@ impl ATSOptimizer {
 
         let result: super::deepseek_client::OllamaResponse = response.json().await?;
 
-        let analysis: ATSAnalysis = serde_json::from_str(&result.response).map_err(|e| {
+        let analysis: AtsAnalysis = serde_json::from_str(&result.response).map_err(|e| {
             tracing::error!("ATS分析结果解析失败: {}", e);
             tracing::debug!("原始响应: {}", result.response);
             anyhow::anyhow!("ATS分析失败: {}", e)
@@ -99,7 +99,7 @@ impl ATSOptimizer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ATSAnalysis {
+pub struct AtsAnalysis {
     pub ats_score: i32,
     pub keyword_density: i32,
     pub structure_score: i32,

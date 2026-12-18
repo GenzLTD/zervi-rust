@@ -7,7 +7,7 @@ use crate::utils::error::{AppError, Result};
 
 /// pyresparser 客户端
 #[derive(Clone)]
-pub struct PyResParserClient {
+pub struct PyresparserClient {
     #[allow(dead_code)]
     client: reqwest::Client,
     #[allow(dead_code)]
@@ -17,17 +17,17 @@ pub struct PyResParserClient {
 /// pyresparser 解析响应
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PyResParserResponse {
+pub struct PyresparserResponse {
     pub code: i32,
     pub message: String,
     pub success: bool,
-    pub data: Option<PyResParserData>,
-    pub meta: Option<PyResParserMeta>,
+    pub data: Option<PyresparserData>,
+    pub meta: Option<PyresparserMeta>,
 }
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PyResParserData {
+pub struct PyresparserData {
     pub name: Option<String>,
     pub email: Option<String>,
     pub mobile_number: Option<String>,
@@ -39,14 +39,14 @@ pub struct PyResParserData {
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PyResParserMeta {
+pub struct PyresparserMeta {
     pub processing_time_ms: Option<i32>,
     pub parser: Option<String>,
     pub version: Option<String>,
     pub libraries: Option<Vec<String>>,
 }
 
-impl PyResParserClient {
+impl PyresparserClient {
     pub fn new(base_url: String) -> Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10)) // 10秒超时
@@ -64,7 +64,7 @@ impl PyResParserClient {
         &self,
         file_data: Bytes,
         file_name: &str,
-    ) -> Result<PyResParserResponse> {
+    ) -> Result<PyresparserResponse> {
         tracing::info!("📤 调用pyresparser解析: {}", file_name);
 
         let start = std::time::Instant::now();
@@ -94,7 +94,7 @@ impl PyResParserClient {
             )));
         }
 
-        let result: PyResParserResponse = response.json().await.map_err(|e| {
+        let result: PyresparserResponse = response.json().await.map_err(|e| {
             AppError::InternalServerError(format!("pyresparser响应解析失败: {}", e))
         })?;
 
@@ -105,7 +105,7 @@ impl PyResParserClient {
 
     /// 解析简历（文本）
     #[allow(dead_code)]
-    pub async fn parse_text(&self, text: &str) -> Result<PyResParserResponse> {
+    pub async fn parse_text(&self, text: &str) -> Result<PyresparserResponse> {
         tracing::info!("📝 调用pyresparser解析文本，长度: {}", text.len());
 
         let start = std::time::Instant::now();
@@ -127,7 +127,7 @@ impl PyResParserClient {
 
         let duration = start.elapsed();
 
-        let result: PyResParserResponse = response.json().await.map_err(|e| {
+        let result: PyresparserResponse = response.json().await.map_err(|e| {
             AppError::InternalServerError(format!("pyresparser响应解析失败: {}", e))
         })?;
 

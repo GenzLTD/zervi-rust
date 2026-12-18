@@ -8,13 +8,16 @@ type RouterResult<T> = std::result::Result<T, anyhow::Error>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ParserEngine {
     /// pyresparser - 快速路径（英文/结构化）
-    PyResParser,
+    #[serde(rename = "PyResParser")]
+    Pyresparser,
     /// MinerU - OCR路径（扫描件/复杂表格）
-    MinerU,
+    #[serde(rename = "MinerU")]
+    Mineru,
     /// DeepSeek - 智能路径（JD/深度分析）
     DeepSeek,
     /// DeepSeek OCR - 图片路径（截图/拍照）
-    DeepSeekOCR,
+    #[serde(rename = "DeepSeekOCR")]
+    DeepseekOcr,
     /// 混合路径（多引擎协同）
     Hybrid,
 }
@@ -30,7 +33,7 @@ pub enum UserIntent {
     /// OCR识别（图片简历）
     Ocr,
     /// JD解析（职位描述）
-    ParseJD,
+    ParseJd,
     /// 默认
     Default,
 }
@@ -164,9 +167,9 @@ impl DocumentRouter {
         // 优先级1: 图片 → DeepSeek OCR 或 MinerU
         if features.is_image {
             if self.enable_deepseek_ocr {
-                return ParserEngine::DeepSeekOCR;
+                return ParserEngine::DeepseekOcr;
             } else if self.enable_mineru {
-                return ParserEngine::MinerU;
+                return ParserEngine::Mineru;
             }
         }
 
@@ -178,15 +181,15 @@ impl DocumentRouter {
         // 优先级3: 用户明确意图
         match user_intent {
             UserIntent::QuickScreen if self.enable_pyresparser => {
-                return ParserEngine::PyResParser;
+                return ParserEngine::Pyresparser;
             }
             UserIntent::DeepAnalysis if self.enable_deepseek => {
                 return ParserEngine::Hybrid;
             }
             UserIntent::Ocr if self.enable_mineru => {
-                return ParserEngine::MinerU;
+                return ParserEngine::Mineru;
             }
-            UserIntent::ParseJD if self.enable_deepseek => {
+            UserIntent::ParseJd if self.enable_deepseek => {
                 return ParserEngine::DeepSeek;
             }
             _ => {}
@@ -197,28 +200,28 @@ impl DocumentRouter {
             && features.is_structured
             && self.enable_pyresparser
         {
-            return ParserEngine::PyResParser;
+            return ParserEngine::Pyresparser;
         }
 
         // 优先级5: 扫描件或复杂表格 → MinerU
         if (features.is_scanned || features.has_complex_tables) && self.enable_mineru {
-            return ParserEngine::MinerU;
+            return ParserEngine::Mineru;
         }
 
         // 优先级6: 小文件优先快速路径
         if features.file_size < 100_000 && self.enable_pyresparser {
-            return ParserEngine::PyResParser;
+            return ParserEngine::Pyresparser;
         }
 
         // 默认策略：根据启用情况选择
         if self.enable_pyresparser {
-            ParserEngine::PyResParser // 优先快速
+            ParserEngine::Pyresparser // 优先快速
         } else if self.enable_mineru {
-            ParserEngine::MinerU
+            ParserEngine::Mineru
         } else if self.enable_deepseek {
             ParserEngine::DeepSeek
         } else {
-            ParserEngine::PyResParser // 兜底
+            ParserEngine::Pyresparser // 兜底
         }
     }
 
@@ -226,7 +229,7 @@ impl DocumentRouter {
     #[allow(dead_code)]
     fn get_reason(&self, engine: &ParserEngine, features: &DocumentFeatures) -> String {
         match engine {
-            ParserEngine::PyResParser => {
+            ParserEngine::Pyresparser => {
                 if features.language == Language::English {
                     "英文简历，使用快速路径".to_string()
                 } else if features.file_size < 100_000 {
@@ -235,7 +238,7 @@ impl DocumentRouter {
                     "默认使用快速路径".to_string()
                 }
             }
-            ParserEngine::MinerU => {
+            ParserEngine::Mineru => {
                 if features.is_scanned {
                     "扫描件，需要OCR".to_string()
                 } else if features.has_complex_tables {
@@ -251,7 +254,7 @@ impl DocumentRouter {
                     "需要深度理解的文档".to_string()
                 }
             }
-            ParserEngine::DeepSeekOCR => "图片文件，需要OCR识别".to_string(),
+            ParserEngine::DeepseekOcr => "图片文件，需要OCR识别".to_string(),
             ParserEngine::Hybrid => "混合策略，多引擎协同".to_string(),
         }
     }
@@ -309,7 +312,7 @@ mod tests {
         let engine = router.select_engine(&features, UserIntent::Default);
         assert!(matches!(
             engine,
-            ParserEngine::MinerU | ParserEngine::DeepSeekOCR
+            ParserEngine::Mineru | ParserEngine::DeepseekOcr
         ));
     }
 
@@ -327,7 +330,7 @@ mod tests {
         };
 
         let engine = router.select_engine(&features, UserIntent::Default);
-        assert!(matches!(engine, ParserEngine::PyResParser));
+        assert!(matches!(engine, ParserEngine::Pyresparser));
     }
 
     #[test]
@@ -343,7 +346,7 @@ mod tests {
             file_size: 10000,
         };
 
-        let engine = router.select_engine(&features, UserIntent::ParseJD);
+        let engine = router.select_engine(&features, UserIntent::ParseJd);
         assert!(matches!(engine, ParserEngine::DeepSeek));
     }
 }

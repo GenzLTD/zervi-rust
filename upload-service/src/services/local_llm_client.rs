@@ -11,12 +11,12 @@ use tracing;
 
 // 全局 LLM 请求通道（用于在线程间传递请求）
 lazy_static! {
-    static ref LLM_REQUEST_CHANNEL: Arc<StdMutex<Option<(mpsc::Sender<LLMRequest>, thread::JoinHandle<()>)>>> =
+    static ref LLM_REQUEST_CHANNEL: Arc<StdMutex<Option<(mpsc::Sender<LlmRequest>, thread::JoinHandle<()>)>>> =
         Arc::new(StdMutex::new(None));
 }
 
 // LLM 请求消息
-enum LLMRequest {
+enum LlmRequest {
     Predict {
         prompt: String,
         n_threads: usize,
@@ -28,7 +28,7 @@ enum LLMRequest {
 /// 支持完全本地运行，无需外部 API 服务
 ///
 /// 注意：LLama 内部包含 *mut c_void，不是 Send，因此使用专门的线程来处理所有请求
-pub struct LocalLLMClient {
+pub struct LocalLlmClient {
     // 模型路径（用于初始化）
     _model_path: String,
     // 上下文大小
@@ -37,9 +37,9 @@ pub struct LocalLLMClient {
     n_threads: usize,
 }
 
-// LocalLLMClient 是 Send 和 Sync 的，因为它不直接包含非 Send 类型
+// LocalLlmClient 是 Send 和 Sync 的，因为它不直接包含非 Send 类型
 
-impl Clone for LocalLLMClient {
+impl Clone for LocalLlmClient {
     fn clone(&self) -> Self {
         Self {
             _model_path: self._model_path.clone(),
@@ -49,7 +49,7 @@ impl Clone for LocalLLMClient {
     }
 }
 
-impl LocalLLMClient {
+impl LocalLlmClient {
     /// 创建新的本地 LLM 客户端
     ///
     /// # Arguments
@@ -144,7 +144,7 @@ impl LocalLLMClient {
 
             // 加载模型（在专门的线程中）
             let model_path_clone = model_path.to_string();
-            let (request_tx, request_rx) = mpsc::channel::<LLMRequest>();
+            let (request_tx, request_rx) = mpsc::channel::<LlmRequest>();
 
             let handle = thread::spawn(move || {
                 // 在专门线程中加载模型
@@ -202,7 +202,7 @@ impl LocalLLMClient {
                 // 处理请求循环
                 while let Ok(request) = request_rx.recv() {
                     match request {
-                        LLMRequest::Predict {
+                        LlmRequest::Predict {
                             prompt,
                             n_threads,
                             response_tx,
@@ -359,7 +359,7 @@ impl LocalLLMClient {
 
         // 发送请求
         request_tx
-            .send(LLMRequest::Predict {
+            .send(LlmRequest::Predict {
                 prompt: full_prompt,
                 n_threads: self.n_threads,
                 response_tx,

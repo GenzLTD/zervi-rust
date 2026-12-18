@@ -99,12 +99,12 @@ fn department_patterns() -> Result<Vec<Regex>, anyhow::Error> {
 }
 
 /// JD解析器
-pub struct JDParser {
+pub struct JdParser {
     /// 是否启用调试模式
     debug: bool,
 }
 
-impl JDParser {
+impl JdParser {
     pub fn new() -> Self {
         Self { debug: false }
     }
@@ -370,7 +370,7 @@ impl JDParser {
     }
 }
 
-impl Default for JDParser {
+impl Default for JdParser {
     fn default() -> Self {
         Self::new()
     }
@@ -401,7 +401,7 @@ mod tests {
             5. 熟悉MySQL、Redis等数据库
         "#;
 
-        let parser = JDParser::new();
+        let parser = JdParser::new();
         let result = parser.parse(text).unwrap();
 
         assert_eq!(result.title.as_deref(), Some("Rust高级工程师"));
@@ -435,7 +435,7 @@ mod tests {
             3. 熟悉线上业务风控规则策略监测指标和阈值体系；
         "#;
 
-        let parser = JDParser::new();
+        let parser = JdParser::new();
         let result = parser.parse(text).unwrap();
 
         println!("解析结果: {:#?}", result);

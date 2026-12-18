@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    ats_optimizer::ATSAnalysis,
+    ats_optimizer::AtsAnalysis,
     deepseek_client::{DeepSeekClient, ExtractedResumeInfo},
 };
 
@@ -19,7 +19,7 @@ impl ResumeOptimizer {
     pub async fn optimize_resume(
         &self,
         original: &ExtractedResumeInfo,
-        ats_analysis: &ATSAnalysis,
+        ats_analysis: &AtsAnalysis,
         config: OptimizationConfig,
     ) -> Result<OptimizedResume, anyhow::Error> {
         tracing::info!("🎯 开始智能优化简历");
@@ -61,7 +61,7 @@ impl ResumeOptimizer {
     /// 构建优化prompt
     fn build_optimization_prompt(
         original: &ExtractedResumeInfo,
-        ats_analysis: &ATSAnalysis,
+        ats_analysis: &AtsAnalysis,
         config: &OptimizationConfig,
     ) -> String {
         format!(

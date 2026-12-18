@@ -7,7 +7,7 @@ use crate::utils::error::{AppError, Result};
 
 /// MinerU 客户端
 #[derive(Clone)]
-pub struct MinerUClient {
+pub struct MineruClient {
     #[allow(dead_code)]
     client: reqwest::Client,
     #[allow(dead_code)]
@@ -19,22 +19,22 @@ pub struct MinerUClient {
 /// MinerU 解析响应
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MinerUResponse {
+pub struct MineruResponse {
     pub success: bool,
-    pub data: Option<MinerUData>,
+    pub data: Option<MineruData>,
     pub error: Option<String>,
 }
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MinerUData {
+pub struct MineruData {
     pub text: String,
     pub tables: Option<Vec<serde_json::Value>>,
     pub images: Option<Vec<String>>,
     pub metadata: Option<serde_json::Value>,
 }
 
-impl MinerUClient {
+impl MineruClient {
     pub fn new(base_url: Option<String>) -> Result<Self> {
         let (url, enabled) = match base_url {
             Some(u) => (u, true),
@@ -66,7 +66,7 @@ impl MinerUClient {
         &self,
         file_data: Bytes,
         file_name: &str,
-    ) -> Result<MinerUResponse> {
+    ) -> Result<MineruResponse> {
         if !self.enabled {
             return Err(AppError::InternalServerError("MinerU未启用".to_string()));
         }
@@ -91,7 +91,7 @@ impl MinerUClient {
 
         let duration = start.elapsed();
 
-        let result: MinerUResponse = response
+        let result: MineruResponse = response
             .json()
             .await
             .map_err(|e| AppError::InternalServerError(format!("MinerU响应解析失败: {}", e)))?;

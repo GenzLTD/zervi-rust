@@ -1,6 +1,6 @@
 use docx_rs::*;
 
-use super::{ats_optimizer::ATSAnalysis, resume_optimizer::OptimizedResume};
+use super::{ats_optimizer::AtsAnalysis, resume_optimizer::OptimizedResume};
 
 /// Word文档生成器
 pub struct DocumentGenerator;
@@ -9,7 +9,7 @@ impl DocumentGenerator {
     /// 生成优化后的简历Word文档
     pub async fn generate_optimized_resume(
         optimized: &OptimizedResume,
-        ats_analysis: &ATSAnalysis,
+        ats_analysis: &AtsAnalysis,
         _original_name: &str,
     ) -> Result<Vec<u8>, anyhow::Error> {
         tracing::info!("📝 开始生成优化后的简历文档");
@@ -151,7 +151,7 @@ impl DocumentGenerator {
 
     /// 生成ATS分析报告
     pub async fn generate_ats_report(
-        ats_analysis: &ATSAnalysis,
+        ats_analysis: &AtsAnalysis,
         file_name: &str,
     ) -> Result<Vec<u8>, anyhow::Error> {
         tracing::info!("📊 开始生成ATS分析报告");
