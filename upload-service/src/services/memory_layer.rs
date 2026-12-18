@@ -193,7 +193,7 @@ mod tests {
         std::env::set_var("MCP_MODULE", "cortex_mcp.server");
         std::env::set_var("MCP_CONNECT_TIMEOUT_MS", "3000");
 
-        let config = crate::config::Config::from_env();
+        let config = crate::config::Config::from_env().expect("test config");
         let started = std::time::Instant::now();
         let layer = MemoryLayer::from_config(&config).await;
 

@@ -149,7 +149,7 @@ pub fn transition(
         t if t == notification_type::DID_RENEW => activate(tx, renewal, true)?,
 
         notification_type::DID_FAIL_TO_RENEW => match subtype {
-            Some(s) if s == "GRACE_PERIOD" => {
+            Some("GRACE_PERIOD") => {
                 let grace = renewal
                     .and_then(|r| r.grace_period_expires_date)
                     .ok_or(StateMachineError::MissingGracePeriod)?;
@@ -172,7 +172,7 @@ pub fn transition(
 
         notification_type::DID_CHANGE_RENEWAL_PREF => match subtype {
             // 升级立即生效：signedTransactionInfo 已是新档产品。
-            Some(s) if s == "UPGRADE" => activate(tx, renewal, true)?,
+            Some("UPGRADE") => activate(tx, renewal, true)?,
             // 降级下期生效；AUTO_RENEW_* 语义同 renewal status，但保险起见同步开关。
             _ => {
                 let auto = renewal.map(|r| r.auto_renew_status == 1).unwrap_or(true);

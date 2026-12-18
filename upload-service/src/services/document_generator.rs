@@ -27,7 +27,7 @@ impl DocumentGenerator {
         docx = docx.add_paragraph(
             Paragraph::new().add_run(
                 Run::new()
-                    .add_text(&format!(
+                    .add_text(format!(
                         "ATS优化评分: {} → {} (+{}分)",
                         ats_analysis.ats_score,
                         optimized.estimated_ats_score,
@@ -60,7 +60,7 @@ impl DocumentGenerator {
             docx = docx.add_paragraph(
                 Paragraph::new().add_run(
                     Run::new()
-                        .add_text(&format!("• {}: {}", skill.skill, skill.description))
+                        .add_text(format!("• {}: {}", skill.skill, skill.description))
                         .size(20),
                 ),
             );
@@ -78,7 +78,7 @@ impl DocumentGenerator {
             docx = docx.add_paragraph(
                 Paragraph::new().add_run(
                     Run::new()
-                        .add_text(&format!("{} - {}", exp.company, exp.position))
+                        .add_text(format!("{} - {}", exp.company, exp.position))
                         .size(24)
                         .bold(),
                 ),
@@ -99,7 +99,7 @@ impl DocumentGenerator {
             for achievement in &exp.achievements {
                 docx = docx.add_paragraph(
                     Paragraph::new()
-                        .add_run(Run::new().add_text(&format!("  {}", achievement)).size(20)),
+                        .add_run(Run::new().add_text(format!("  {}", achievement)).size(20)),
                 );
             }
 
@@ -115,7 +115,7 @@ impl DocumentGenerator {
             docx = docx.add_paragraph(
                 Paragraph::new().add_run(
                     Run::new()
-                        .add_text(&format!("✓ {}", highlight))
+                        .add_text(format!("✓ {}", highlight))
                         .size(20)
                         .color("1976D2"),
                 ),
@@ -133,7 +133,7 @@ impl DocumentGenerator {
             docx = docx.add_paragraph(
                 Paragraph::new().add_run(
                     Run::new()
-                        .add_text(&optimized.added_keywords.join("、"))
+                        .add_text(optimized.added_keywords.join("、"))
                         .size(20),
                 ),
             );
@@ -169,7 +169,7 @@ impl DocumentGenerator {
             Paragraph::new()
                 .add_run(
                     Run::new()
-                        .add_text(&format!("文件: {}", file_name))
+                        .add_text(format!("文件: {}", file_name))
                         .size(20)
                         .italic(),
                 )
@@ -194,7 +194,7 @@ impl DocumentGenerator {
         docx = docx.add_paragraph(
             Paragraph::new().add_run(
                 Run::new()
-                    .add_text(&format!("ATS评分: {}/100", ats_analysis.ats_score))
+                    .add_text(format!("ATS评分: {}/100", ats_analysis.ats_score))
                     .size(24)
                     .bold()
                     .color(score_color),
@@ -204,7 +204,7 @@ impl DocumentGenerator {
         docx = docx.add_paragraph(
             Paragraph::new().add_run(
                 Run::new()
-                    .add_text(&format!("关键词密度: {}/100", ats_analysis.keyword_density))
+                    .add_text(format!("关键词密度: {}/100", ats_analysis.keyword_density))
                     .size(20),
             ),
         );
@@ -212,7 +212,7 @@ impl DocumentGenerator {
         docx = docx.add_paragraph(
             Paragraph::new().add_run(
                 Run::new()
-                    .add_text(&format!("结构评分: {}/100", ats_analysis.structure_score))
+                    .add_text(format!("结构评分: {}/100", ats_analysis.structure_score))
                     .size(20),
             ),
         );
@@ -235,7 +235,7 @@ impl DocumentGenerator {
                 docx = docx.add_paragraph(
                     Paragraph::new().add_run(
                         Run::new()
-                            .add_text(&format!(
+                            .add_text(format!(
                                 "• {} [{}] - {}",
                                 keyword.keyword, keyword.importance, keyword.reason
                             ))
@@ -258,7 +258,7 @@ impl DocumentGenerator {
                 docx = docx.add_paragraph(
                     Paragraph::new().add_run(
                         Run::new()
-                            .add_text(&format!("当前: {}", suggestion.current))
+                            .add_text(format!("当前: {}", suggestion.current))
                             .size(20),
                     ),
                 );
@@ -266,7 +266,7 @@ impl DocumentGenerator {
                 docx = docx.add_paragraph(
                     Paragraph::new().add_run(
                         Run::new()
-                            .add_text(&format!("建议: {}", suggestion.suggested))
+                            .add_text(format!("建议: {}", suggestion.suggested))
                             .size(20)
                             .color("1976D2"),
                     ),
@@ -275,7 +275,7 @@ impl DocumentGenerator {
                 docx = docx.add_paragraph(
                     Paragraph::new().add_run(
                         Run::new()
-                            .add_text(&format!("原因: {}", suggestion.reason))
+                            .add_text(format!("原因: {}", suggestion.reason))
                             .size(18)
                             .italic(),
                     ),
@@ -295,7 +295,7 @@ impl DocumentGenerator {
                 docx = docx.add_paragraph(
                     Paragraph::new().add_run(
                         Run::new()
-                            .add_text(&format!("问题: {}", issue.issue))
+                            .add_text(format!("问题: {}", issue.issue))
                             .size(20),
                     ),
                 );
@@ -303,7 +303,7 @@ impl DocumentGenerator {
                 docx = docx.add_paragraph(
                     Paragraph::new().add_run(
                         Run::new()
-                            .add_text(&format!("建议: {}", issue.suggestion))
+                            .add_text(format!("建议: {}", issue.suggestion))
                             .size(20)
                             .color("1976D2"),
                     ),
@@ -322,7 +322,7 @@ impl DocumentGenerator {
             for suggestion in &ats_analysis.overall_suggestions {
                 docx = docx.add_paragraph(
                     Paragraph::new()
-                        .add_run(Run::new().add_text(&format!("✓ {}", suggestion)).size(20)),
+                        .add_run(Run::new().add_text(format!("✓ {}", suggestion)).size(20)),
                 );
             }
         }

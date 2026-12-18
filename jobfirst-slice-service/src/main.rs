@@ -67,17 +67,17 @@ fn actor_of(headers: &HeaderMap) -> Option<String> {
 /// 默认 fail-closed：缺身份即 401。
 ///
 /// `JOBFIRST_SLICE_ALLOW_ANONYMOUS=1` 只留给本机旧脚本/单点联调，终端部署不设。
-fn actor_required(headers: &HeaderMap) -> Result<Option<String>, Response> {
+fn actor_required(headers: &HeaderMap) -> Result<Option<String>, Box<Response>> {
     let actor = actor_of(headers);
     let allow_anonymous = std::env::var("JOBFIRST_SLICE_ALLOW_ANONYMOUS")
         .map(|v| v.trim() == "1")
         .unwrap_or(false);
     if actor.is_none() && !allow_anonymous {
-        return Err(err_with_status(
+        return Err(Box::new(err_with_status(
             StatusCode::UNAUTHORIZED,
             401,
             "缺少终端身份（x-actor-sub）",
-        ));
+        )));
     }
     Ok(actor)
 }
@@ -169,7 +169,7 @@ async fn post_resume(
 ) -> Response {
     let actor = match actor_required(&headers) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.text.trim().is_empty() {
         return err(400, "text 不能为空").into_response();
@@ -200,7 +200,7 @@ async fn get_matches(
 ) -> Response {
     let actor = match actor_required(&headers) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let Some(resume) = st.store.get_resume(&q.resume_id).await else {
         return err_with_status(StatusCode::NOT_FOUND, 404, "resume_id 不存在");
@@ -224,7 +224,7 @@ async fn get_capability_trace(headers: HeaderMap, State(st): State<AppState>) ->
         Ok(None) => {
             return err_with_status(StatusCode::UNAUTHORIZED, 401, "缺少终端身份（x-actor-sub）");
         }
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let Some(role) = actor_role(&headers) else {
         return err_with_status(StatusCode::FORBIDDEN, 403, "缺少八角梯角色");
@@ -247,7 +247,7 @@ async fn post_apply(
 ) -> Response {
     let actor = match actor_required(&headers) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if body.job_ids.is_empty() {
         return err(400, "job_ids 不能为空").into_response();
@@ -280,7 +280,7 @@ async fn get_inbox(
 ) -> Response {
     let actor = match actor_required(&headers) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let Some(resume) = st.store.get_resume(&q.resume_id).await else {
         return err_with_status(StatusCode::NOT_FOUND, 404, "resume_id 不存在");
@@ -300,7 +300,7 @@ async fn post_decision(
 ) -> Response {
     let actor = match actor_required(&headers) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let Some(app) = st.store.get_application(&application_id).await else {
         return err_with_status(StatusCode::NOT_FOUND, 404, "unknown application_id");
@@ -321,7 +321,7 @@ async fn post_mock_feedback(
 ) -> Response {
     let actor = match actor_required(&headers) {
         Ok(a) => a,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let status = match body.status.as_str() {
         "replied" => ApplicationStatus::Replied,
@@ -386,7 +386,9 @@ mod tests {
             score: 1.0,
             reason_preview: "kw".into(),
         };
-        store.append_job_match_traces("", &[item.clone()]).await;
+        store
+            .append_job_match_traces("", std::slice::from_ref(&item))
+            .await;
         store.append_job_match_traces("actor-a", &[]).await;
         assert!(store.traces_for("actor-a").await.is_empty());
 

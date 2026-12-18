@@ -46,6 +46,8 @@ pub enum JwtError {
     KeyLoad(String),
     #[error("token sign failed: {0}")]
     Sign(String),
+    #[error("AppleJwtSigner mutex poisoned")]
+    MutexPoisoned,
 }
 
 // ============================================================
@@ -155,7 +157,7 @@ impl AppleJwtSigner {
     ///
     /// 同步锁即可：签发是纯 CPU（µs 级），无 await 点，不值得上 tokio 锁。
     pub fn token(&self) -> Result<String, JwtError> {
-        let mut guard = self.cached.lock().expect("AppleJwtSigner mutex poisoned");
+        let mut guard = self.cached.lock().map_err(|_| JwtError::MutexPoisoned)?;
         let now = unix_now();
         if let Some(c) = guard.as_ref() {
             if now < c.expires_at - self.refresh_margin_secs {
@@ -227,7 +229,7 @@ mod tests {
         let mut parts = token.split('.');
         let h = parts.next().unwrap();
         let p = parts.next().unwrap();
-        assert_eq!(parts.next().is_some(), true, "signature segment present");
+        assert!(parts.next().is_some(), "signature segment present");
         assert_eq!(parts.next(), None, "exactly 3 segments");
         let h: Value = serde_json::from_slice(&B64_URL.decode(h).unwrap()).unwrap();
         let p: Value = serde_json::from_slice(&B64_URL.decode(p).unwrap()).unwrap();

@@ -28,7 +28,7 @@ pub enum UserIntent {
     /// 深度分析（关键候选人）
     DeepAnalysis,
     /// OCR识别（图片简历）
-    OCR,
+    Ocr,
     /// JD解析（职位描述）
     ParseJD,
     /// 默认
@@ -183,7 +183,7 @@ impl DocumentRouter {
             UserIntent::DeepAnalysis if self.enable_deepseek => {
                 return ParserEngine::Hybrid;
             }
-            UserIntent::OCR if self.enable_mineru => {
+            UserIntent::Ocr if self.enable_mineru => {
                 return ParserEngine::MinerU;
             }
             UserIntent::ParseJD if self.enable_deepseek => {
@@ -291,7 +291,11 @@ mod tests {
 
     #[test]
     fn test_route_image() {
-        let router = DocumentRouter::new();
+        // DocumentRouter::new() leaves MinerU and DeepSeekOCR off (optional engines).
+        // Enable them here so the image path under test can select those engines.
+        let mut router = DocumentRouter::new();
+        router.enable_mineru = true;
+        router.enable_deepseek_ocr = true;
         let features = DocumentFeatures {
             is_image: true,
             is_scanned: false,

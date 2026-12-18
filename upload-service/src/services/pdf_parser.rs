@@ -47,7 +47,7 @@ impl PdfParser {
         let mut text = String::new();
         let pages = doc.get_pages();
 
-        for (page_num, _) in pages.iter() {
+        for page_num in pages.keys() {
             if let Ok(page_text) = doc.extract_text(&[*page_num]) {
                 text.push_str(&page_text);
                 text.push('\n');
@@ -209,7 +209,7 @@ impl PdfParser {
                 }
             }
 
-            text.push_str("\n");
+            text.push('\n');
         }
 
         let duration = start.elapsed();
@@ -306,7 +306,7 @@ impl PdfParser {
         let content = tokio::fs::read_to_string(file_path).await?;
 
         // Markdown是纯文本，但可以选择清理一些标记符号以提高AI解析质量
-        let text = Self::clean_markdown(&content);
+        let text = Self::clean_markdown(&content)?;
 
         let duration = start.elapsed();
         tracing::info!(
@@ -352,7 +352,7 @@ impl PdfParser {
     }
 
     /// 清理Markdown标记，保留纯文本（可选）
-    fn clean_markdown(content: &str) -> String {
+    fn clean_markdown(content: &str) -> Result<String, anyhow::Error> {
         let mut text = content.to_string();
 
         // 保留大部分Markdown内容，只做轻量清理
@@ -378,18 +378,18 @@ impl PdfParser {
 
         // 清理链接标记，保留文本
         // [文本](链接) -> 文本
-        let link_re = regex::Regex::new(r"\[([^\]]+)\]\([^\)]+\)").unwrap();
+        let link_re = regex::Regex::new(r"\[([^\]]+)\]\([^\)]+\)")?;
         text = link_re.replace_all(&text, "$1").to_string();
 
         // 清理图片标记
-        let img_re = regex::Regex::new(r"!\[([^\]]*)\]\([^\)]+\)").unwrap();
+        let img_re = regex::Regex::new(r"!\[([^\]]*)\]\([^\)]+\)")?;
         text = img_re.replace_all(&text, "").to_string();
 
         // 多余空行压缩
-        let multi_newline_re = regex::Regex::new(r"\n{3,}").unwrap();
+        let multi_newline_re = regex::Regex::new(r"\n{3,}")?;
         text = multi_newline_re.replace_all(&text, "\n\n").to_string();
 
-        text.trim().to_string()
+        Ok(text.trim().to_string())
     }
 
     /// 从DOCX提取文本
@@ -398,20 +398,17 @@ impl PdfParser {
 
         // 遍历文档内容
         for child in &doc.document.children {
-            match child {
-                docx_rs::DocumentChild::Paragraph(para) => {
-                    for child in &para.children {
-                        if let docx_rs::ParagraphChild::Run(run) = child {
-                            for child in &run.children {
-                                if let docx_rs::RunChild::Text(t) = child {
-                                    text.push_str(&t.text);
-                                }
+            if let docx_rs::DocumentChild::Paragraph(para) = child {
+                for child in &para.children {
+                    if let docx_rs::ParagraphChild::Run(run) = child {
+                        for child in &run.children {
+                            if let docx_rs::RunChild::Text(t) = child {
+                                text.push_str(&t.text);
                             }
                         }
                     }
-                    text.push('\n');
                 }
-                _ => {}
+                text.push('\n');
             }
         }
 

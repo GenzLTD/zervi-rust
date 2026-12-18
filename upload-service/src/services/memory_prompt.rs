@@ -24,19 +24,29 @@ pub const DEFAULT_MAX_HITS: usize = 5;
 /// 默认单条记忆保留字符数（按**字符**不按字节，中文不能被切坏）。
 pub const DEFAULT_HIT_CHARS: usize = 300;
 
-fn id_card_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\b\d{17}[\dXx]\b").expect("身份证正则"))
+fn compiled_regex(
+    slot: &'static OnceLock<Result<Regex, String>>,
+    pattern: &str,
+) -> Result<&'static Regex, anyhow::Error> {
+    match slot.get_or_init(|| Regex::new(pattern).map_err(|e| e.to_string())) {
+        Ok(re) => Ok(re),
+        Err(e) => Err(anyhow::anyhow!("{e}")),
+    }
 }
 
-fn phone_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\b1[3-9]\d{9}\b").expect("手机号正则"))
+fn id_card_re() -> Result<&'static Regex, anyhow::Error> {
+    static RE: OnceLock<Result<Regex, String>> = OnceLock::new();
+    compiled_regex(&RE, r"\b\d{17}[\dXx]\b")
 }
 
-fn email_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").expect("邮箱正则"))
+fn phone_re() -> Result<&'static Regex, anyhow::Error> {
+    static RE: OnceLock<Result<Regex, String>> = OnceLock::new();
+    compiled_regex(&RE, r"\b1[3-9]\d{9}\b")
+}
+
+fn email_re() -> Result<&'static Regex, anyhow::Error> {
+    static RE: OnceLock<Result<Regex, String>> = OnceLock::new();
+    compiled_regex(&RE, r"[\w.+-]+@[\w-]+\.[\w.-]+")
 }
 
 /// 注入前脱敏：身份证 → 手机号 → 邮箱。
@@ -45,10 +55,10 @@ fn email_re() -> &'static Regex {
 /// 手机号规则从中间切掉一段后留下残片。只清这三类——**姓名、公司、学校
 /// 不用正则硬猜**（中文姓名几乎无法无歧义匹配，猜错会把正文也改坏），
 /// 改由 prompt 里的禁令兜住，残余风险已记入 `AB注入阶段-2026-10-17.md`。
-pub fn redact(text: &str) -> String {
-    let s = id_card_re().replace_all(text, "[已脱敏:证件号]");
-    let s = phone_re().replace_all(&s, "[已脱敏:手机号]");
-    email_re().replace_all(&s, "[已脱敏:邮箱]").to_string()
+pub fn redact(text: &str) -> Result<String, anyhow::Error> {
+    let s = id_card_re()?.replace_all(text, "[已脱敏:证件号]");
+    let s = phone_re()?.replace_all(&s, "[已脱敏:手机号]");
+    Ok(email_re()?.replace_all(&s, "[已脱敏:邮箱]").to_string())
 }
 
 /// 从一条命中里取出可读文本。
@@ -93,7 +103,7 @@ pub fn prepare(
     hits: &[MemoryHit],
     max_hits: usize,
     max_chars: usize,
-) -> (Vec<String>, Vec<String>) {
+) -> Result<(Vec<String>, Vec<String>), anyhow::Error> {
     let max_hits = max_hits.max(1);
     let max_chars = max_chars.max(1);
 
@@ -105,7 +115,7 @@ pub fn prepare(
             break;
         }
         let Some(raw) = hit_text(hit) else { continue };
-        let redacted = redact(&raw);
+        let redacted = redact(&raw)?;
         let normalized = redacted.split_whitespace().collect::<Vec<_>>().join(" ");
         if normalized.is_empty() {
             continue;
@@ -122,12 +132,15 @@ pub fn prepare(
         ids.push(hit_id(hit).unwrap_or_default());
     }
 
-    (lines, ids)
+    Ok((lines, ids))
 }
 
-/// 只要行、不要 id 的便捷包装（单测与旧调用点用）。
+/// 只要行、不要 id 的便捷包装（单测用）。
+#[cfg(test)]
 pub fn prepare_lines(hits: &[MemoryHit], max_hits: usize, max_chars: usize) -> Vec<String> {
-    prepare(hits, max_hits, max_chars).0
+    prepare(hits, max_hits, max_chars)
+        .expect("memory prompt prepare")
+        .0
 }
 
 /// 渲染注入段。`lines` 为空 ⇒ `None`（调用方据此走**原 prompt**，
@@ -166,7 +179,7 @@ mod tests {
     #[test]
     fn redacts_phone_email_and_id() {
         let raw = "张三 13812345678 zhangsan@example.com 身份证 44030119900101123X";
-        let out = redact(raw);
+        let out = redact(raw).expect("redact");
         assert!(!out.contains("13812345678"), "手机号未脱敏: {out}");
         assert!(!out.contains("zhangsan@example.com"), "邮箱未脱敏: {out}");
         assert!(!out.contains("44030119900101123X"), "证件号未脱敏: {out}");
@@ -178,7 +191,7 @@ mod tests {
     #[test]
     fn redaction_keeps_ordinary_numbers() {
         let raw = "2018-09 至 2022-06，整体质量 75/100，教育 1 项、工作 3 项，社保 12345";
-        assert_eq!(redact(raw), raw);
+        assert_eq!(redact(raw).expect("redact"), raw);
     }
 
     #[test]
@@ -237,7 +250,7 @@ mod tests {
             json!({"id": "m-3", "content": "   "}), // 空白 ⇒ 整条跳过
             json!({"id": "m-4", "content": "丙"}),
         ];
-        let (lines, ids) = prepare(&hits, 5, 300);
+        let (lines, ids) = prepare(&hits, 5, 300).expect("prepare");
         assert_eq!(lines.len(), 3);
         assert_eq!(
             ids,
@@ -252,7 +265,7 @@ mod tests {
         let hits: Vec<_> = (1..=5)
             .map(|i| json!({"id": format!("m-{i}"), "content": format!("第{i}条")}))
             .collect();
-        let (lines, ids) = prepare(&hits, 2, 300);
+        let (lines, ids) = prepare(&hits, 2, 300).expect("prepare");
         assert_eq!(lines.len(), 2);
         assert_eq!(ids, vec!["m-1".to_string(), "m-2".to_string()]);
     }

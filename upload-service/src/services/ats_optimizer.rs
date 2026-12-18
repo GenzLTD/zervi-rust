@@ -33,7 +33,7 @@ impl ATSOptimizer {
         let response = self
             .deepseek
             .client
-            .post(&format!("{}/api/generate", self.deepseek.base_url))
+            .post(format!("{}/api/generate", self.deepseek.base_url))
             .json(&request)
             .send()
             .await?;

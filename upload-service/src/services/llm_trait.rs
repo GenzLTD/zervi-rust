@@ -2,6 +2,7 @@ use crate::services::deepseek_client::{ExtractedPoetryProfile, ExtractedResumeIn
 
 /// LLM 客户端统一接口
 /// 支持本地 LLM 和远程 API 两种实现
+#[allow(clippy::double_must_use)]
 #[async_trait::async_trait]
 pub trait LLMClient: Send + Sync {
     /// 提取简历信息

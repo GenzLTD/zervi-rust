@@ -16,12 +16,22 @@
 #   - resume-service：check（2026-10-30 加入。此前该服务的改动远端零编译门禁，
 #                     expires_at 后台清扫（PR #36）就是在这个空门下合入的）
 #   - job-service   ：check + test（PR #42 起。招聘会读写此前不在门禁里）
+#   - auth / user / application / company / upload / payment / jobfirst-slice：
+#     check + clippy -D warnings。有单测且当前能过的 crate 另跑 test。
+#   - common / consul-client / mcp-client / service-auth：
+#     check + clippy -D warnings。common、mcp-client、service-auth 另跑 test。
+#     consul-client 的单测仍 ignore：它们直接打 CONSUL_URL（默认
+#     http://localhost:8500）的 agent/catalog API，CI runner 没有 Consul。
 #
-# 本次刻意不纳入的门禁（避免引入「出生即长期红」的假门禁）：
-#   - `cargo fmt --all --check`：现有代码非 fmt-clean。根目录 rustfmt.toml 已按征求意见稿
-#     把 max_width 钉在 100；全仓格式化留到后续独立 PR。
-#   - `cargo clippy -- -D warnings`：仍有既有 lint（large Err、MutexGuard across await 等）。
-#     本轮开始跑 clippy，但不把 warning 升为失败。
+# 门禁：
+#   - `cargo fmt --all --check`
+#   - `cargo clippy -- -D warnings`：上述客户端相关 crate 与共享库已清干净。
+#   - `cargo audit`：扫描 Cargo.lock 中的已知漏洞。当前为报告性（continue-on-error），
+#     存量高版本依赖（sqlx 0.7 / reqwest 0.11 / zip 0.6 / calamine 0.24 等）需专项升级后再转阻断。
+# upload-service 默认不开 local-llm，避免 CI 依赖 libclang。
+# upload-service 的 test_route_image 已改为在测试里打开 MinerU / DeepSeekOCR；
+# 默认产品路由未改。upload-service 默认 feature 单测已升为 CI 门禁；
+# paddleocr health check 仍 ignore（需要本机 PaddleOCR）。
 name: CI
 
 on:
@@ -47,16 +57,19 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.99.1
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt --all --check
+        run: cargo fmt --all -- --check
 
       - name: cargo check -p api-gateway --locked
         run: cargo check -p api-gateway --locked
 
       - name: cargo clippy -p api-gateway --locked
-        run: cargo clippy -p api-gateway --locked --all-targets
+        run: cargo clippy -p api-gateway --locked --all-targets -- -D warnings
 
       - name: cargo test -p api-gateway --locked
         run: cargo test -p api-gateway --locked
@@ -70,7 +83,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.99.1
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -82,7 +95,7 @@ jobs:
         run: cargo check -p resume-service --locked
 
       - name: cargo clippy -p resume-service --locked
-        run: cargo clippy -p resume-service --locked --all-targets
+        run: cargo clippy -p resume-service --locked --all-targets -- -D warnings
 
   job-service:
     name: job-service (check + test)
@@ -93,7 +106,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.99.1
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -102,7 +115,220 @@ jobs:
         run: cargo check -p job-service --locked
 
       - name: cargo clippy -p job-service --locked
-        run: cargo clippy -p job-service --locked --all-targets
+        run: cargo clippy -p job-service --locked --all-targets -- -D warnings
 
       - name: cargo test -p job-service --locked
         run: cargo test -p job-service --locked
+
+  auth-service:
+    name: auth-service (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p auth-service --locked
+        run: cargo check -p auth-service --locked
+      - name: cargo clippy -p auth-service --locked
+        run: cargo clippy -p auth-service --locked --all-targets -- -D warnings
+      - name: cargo test -p auth-service --locked
+        run: cargo test -p auth-service --locked
+
+  user-service:
+    name: user-service (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p user-service --locked
+        run: cargo check -p user-service --locked
+      - name: cargo clippy -p user-service --locked
+        run: cargo clippy -p user-service --locked --all-targets -- -D warnings
+      - name: cargo test -p user-service --locked
+        run: cargo test -p user-service --locked
+
+  application-service:
+    name: application-service (check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p application-service --locked
+        run: cargo check -p application-service --locked
+      - name: cargo clippy -p application-service --locked
+        run: cargo clippy -p application-service --locked --all-targets -- -D warnings
+
+  company-service:
+    name: company-service (check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p company-service --locked
+        run: cargo check -p company-service --locked
+      - name: cargo clippy -p company-service --locked
+        run: cargo clippy -p company-service --locked --all-targets -- -D warnings
+
+  upload-service:
+    name: upload-service (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p upload-service --locked
+        run: cargo check -p upload-service --locked
+      - name: cargo clippy -p upload-service --locked
+        run: cargo clippy -p upload-service --locked --all-targets -- -D warnings
+      - name: cargo test -p upload-service --locked
+        run: cargo test -p upload-service --locked
+
+  payment-service:
+    name: payment-service (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p payment-service --locked
+        run: cargo check -p payment-service --locked
+      - name: cargo clippy -p payment-service --locked
+        run: cargo clippy -p payment-service --locked --all-targets -- -D warnings
+      - name: cargo test -p payment-service --locked
+        run: cargo test -p payment-service --locked
+
+  jobfirst-slice-service:
+    name: jobfirst-slice-service (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p jobfirst-slice-service --locked
+        run: cargo check -p jobfirst-slice-service --locked
+      - name: cargo clippy -p jobfirst-slice-service --locked
+        run: cargo clippy -p jobfirst-slice-service --locked --all-targets -- -D warnings
+      - name: cargo test -p jobfirst-slice-service --locked
+        run: cargo test -p jobfirst-slice-service --locked
+
+  common:
+    name: common (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p common --locked
+        run: cargo check -p common --locked
+      - name: cargo clippy -p common --locked
+        run: cargo clippy -p common --locked --all-targets -- -D warnings
+      - name: cargo test -p common --locked
+        run: cargo test -p common --locked
+
+  consul-client:
+    name: consul-client (check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p consul-client --locked
+        run: cargo check -p consul-client --locked
+      - name: cargo clippy -p consul-client --locked
+        run: cargo clippy -p consul-client --locked --all-targets -- -D warnings
+
+  mcp-client:
+    name: mcp-client (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p mcp-client --locked
+        run: cargo check -p mcp-client --locked
+      - name: cargo clippy -p mcp-client --locked
+        run: cargo clippy -p mcp-client --locked --all-targets -- -D warnings
+      - name: cargo test -p mcp-client --locked
+        run: cargo test -p mcp-client --locked
+
+  service-auth:
+    name: service-auth (check + test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: cargo check -p service-auth --locked
+        run: cargo check -p service-auth --locked
+      - name: cargo clippy -p service-auth --locked
+        run: cargo clippy -p service-auth --locked --all-targets -- -D warnings
+      - name: cargo test -p service-auth --locked
+        run: cargo test -p service-auth --locked
+
+  cargo-audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+
+      - name: cargo audit
+        # 报告性门禁：存量依赖需跨主版本升级（另有专项），此处只暴露不阻断合并。
+        continue-on-error: true
+        run: cargo audit
+

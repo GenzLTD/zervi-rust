@@ -66,8 +66,10 @@ const DEMO_COMPANIES: &[(&str, &str, &str, &str, &str, &str)] = &[
 
 /// 按启动当天生成仍可预约的演示场次。写死 12 月 5–6 日会在当天之后被 `past_deadline` 全部拒绝。
 fn upcoming_demo_sessions() -> Vec<(String, String, String, String, i32, String)> {
-    let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-    let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+    let Some(now) = shanghai_now() else {
+        return Vec::new();
+    };
+    let today = now.date_naive();
     let venue = "深圳会展中心（福田）";
     [
         (7_i64, "am", "上午 09:00-12:00"),
@@ -150,25 +152,35 @@ fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> Seeking
 pub(crate) async fn require_seeking_session(
     state: &AppState,
     user_id: &str,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     let (status, fresh) = match seeking_state(state, user_id).await {
         Ok(v) => v,
-        Err(e) => return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)),
+        Err(e) => {
+            return Err(Box::new(fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e,
+            )));
+        }
     };
     match seeking_decision(status.as_deref(), fresh, seeking_enforcement_enabled()) {
         SeekingDecision::Allow => {
             if status.as_deref() == Some("active") {
                 if let Err(e) = touch_seeking(state, user_id).await {
-                    return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e));
+                    return Err(Box::new(fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        e,
+                    )));
                 }
             }
             Ok(())
         }
-        SeekingDecision::Reject => Err(fail(
+        SeekingDecision::Reject => Err(Box::new(fail(
             StatusCode::FORBIDDEN,
             "seeking_inactive",
             "求职会话未开启。打开匹配后才会处理简历，静默期不会读取简历。",
-        )),
+        ))),
     }
 }
 
@@ -238,10 +250,10 @@ async fn write_seeking(state: &AppState, user_id: &str, active: bool) -> Result<
 pub async fn start_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
-        return r;
+        return *r;
     }
     if let Err(e) = write_seeking(&state, &principal.user_id, true).await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
@@ -252,7 +264,7 @@ pub async fn start_seeking(State(state): State<AppState>, headers: HeaderMap) ->
 pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(e) = write_seeking(&state, &principal.user_id, false).await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
@@ -263,7 +275,7 @@ pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> 
 pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match seeking_is_active(&state, &principal.user_id).await {
         Ok(active) => Json(json!({
@@ -409,7 +421,7 @@ async fn collect_session_signals(state: &AppState, user_id: &str) -> Result<Stri
 /// 会话内推荐。只读动作记录和 JD，不写投递，不发面试，不读简历。
 pub async fn recommend_in_session(state: &AppState, user_id: &str, limit: i64) -> Response {
     if let Err(r) = require_seeking_session(state, user_id).await {
-        return r;
+        return *r;
     }
     let signal = match collect_session_signals(state, user_id).await {
         Ok(s) => s,
@@ -559,7 +571,7 @@ pub(crate) async fn list_companies(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let keyword = {
         let explicit = q.q.trim().to_lowercase();
@@ -1037,7 +1049,7 @@ pub(crate) async fn list_jobs(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match build_jobs_payload(&state, &principal, &q, None).await {
         Ok(payload) => Json(payload).into_response(),
@@ -1069,7 +1081,7 @@ pub async fn company_jobs(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Optional).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let row = match query_one(
         &state,
@@ -1130,7 +1142,7 @@ pub(crate) async fn toggle_favorite(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let fav_type = body.fav_type.trim();
     let target_id = body.target_id.trim();
@@ -1215,7 +1227,7 @@ pub(crate) async fn list_favorites(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let fav_type = q.fav_type.trim();
     if !fav_type.is_empty() && fav_type != "job" && fav_type != "company" {
@@ -1334,34 +1346,36 @@ fn session_label_of(date: &str, time_slot: &str, venue: &str) -> String {
         .join(" ")
 }
 
-/// 预约记录 wire（小程序 appointment/index.ts 只看 `record` 里的
-/// `session_label` / `venue` / `submitted_at` / `role` / `name`，鸿蒙与 107 另有 snake/camel 两种）。
-fn appointment_record_json(
-    id: &str,
-    role: &str,
-    name: &str,
-    session_id: &str,
-    venue: &str,
-    date: &str,
-    time_slot: &str,
-    submitted_at: &str,
-) -> Value {
-    let label = session_label_of(date, time_slot, venue);
+/// 预约记录 wire 字段。小程序 appointment/index.ts 只看 `record` 里的
+/// `session_label` / `venue` / `submitted_at` / `role` / `name`，鸿蒙与 107 另有 snake/camel 两种。
+struct AppointmentRecord<'a> {
+    id: &'a str,
+    role: &'a str,
+    name: &'a str,
+    session_id: &'a str,
+    venue: &'a str,
+    date: &'a str,
+    time_slot: &'a str,
+    submitted_at: &'a str,
+}
+
+fn appointment_record_json(fields: AppointmentRecord<'_>) -> Value {
+    let label = session_label_of(fields.date, fields.time_slot, fields.venue);
     json!({
-        "id": id,
-        "role": role,
-        "name": name,
-        "session_id": session_id,
-        "sessionId": session_id,
+        "id": fields.id,
+        "role": fields.role,
+        "name": fields.name,
+        "session_id": fields.session_id,
+        "sessionId": fields.session_id,
         "session_label": label,
         "sessionLabel": label,
-        "venue": venue,
-        "session_venue": venue,
-        "date": date,
-        "time_slot": time_slot,
-        "timeSlot": time_slot,
-        "submitted_at": submitted_at,
-        "submittedAt": submitted_at,
+        "venue": fields.venue,
+        "session_venue": fields.venue,
+        "date": fields.date,
+        "time_slot": fields.time_slot,
+        "timeSlot": fields.time_slot,
+        "submitted_at": fields.submitted_at,
+        "submittedAt": fields.submitted_at,
     })
 }
 
@@ -1372,7 +1386,7 @@ pub(crate) async fn book_appointment(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(role) = normalize_role(&body.role) else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "参会人员类别不合法");
@@ -1431,16 +1445,16 @@ pub(crate) async fn book_appointment(
     )
     .await
     {
-        let record = appointment_record_json(
-            &text(&existing, "id"),
-            &text(&existing, "role"),
-            &text(&existing, "name"),
+        let record = appointment_record_json(AppointmentRecord {
+            id: &text(&existing, "id"),
+            role: &text(&existing, "role"),
+            name: &text(&existing, "name"),
             session_id,
-            &venue,
-            &date,
-            &time_slot,
-            &text(&existing, "submitted_at"),
-        );
+            venue: &venue,
+            date: &date,
+            time_slot: &time_slot,
+            submitted_at: &text(&existing, "submitted_at"),
+        });
         return Json(json!({ "record": record, "already_booked": true })).into_response();
     }
     let status = text(&session, "status");
@@ -1527,16 +1541,16 @@ pub(crate) async fn book_appointment(
     .flatten()
     .map(|r| text(&r, "submitted_at"))
     .unwrap_or_default();
-    let record = appointment_record_json(
-        &record_id,
+    let record = appointment_record_json(AppointmentRecord {
+        id: &record_id,
         role,
         name,
         session_id,
-        &venue,
-        &date,
-        &time_slot,
-        &submitted_at,
-    );
+        venue: &venue,
+        date: &date,
+        time_slot: &time_slot,
+        submitted_at: &submitted_at,
+    });
     (
         StatusCode::CREATED,
         Json(json!({
@@ -1551,7 +1565,7 @@ pub(crate) async fn book_appointment(
 pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let rows = match query_all(
         &state,
@@ -1570,16 +1584,16 @@ pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) 
     let appointments: Vec<Value> = rows
         .iter()
         .map(|row| {
-            let mut record = appointment_record_json(
-                &text(row, "id"),
-                &text(row, "role"),
-                &text(row, "name"),
-                &text(row, "session_id"),
-                &text(row, "venue"),
-                &text(row, "date"),
-                &text(row, "time_slot"),
-                &text(row, "submitted_at"),
-            );
+            let mut record = appointment_record_json(AppointmentRecord {
+                id: &text(row, "id"),
+                role: &text(row, "role"),
+                name: &text(row, "name"),
+                session_id: &text(row, "session_id"),
+                venue: &text(row, "venue"),
+                date: &text(row, "date"),
+                time_slot: &text(row, "time_slot"),
+                submitted_at: &text(row, "submitted_at"),
+            });
             if let Some(obj) = record.as_object_mut() {
                 obj.insert("phone".into(), json!(text(row, "phone")));
             }
@@ -1594,7 +1608,7 @@ pub async fn my_appointments(State(state): State<AppState>, headers: HeaderMap) 
 pub async fn get_online_resume(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match query_one(
         &state,
@@ -1638,7 +1652,7 @@ pub(crate) async fn put_online_resume(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(doc) = normalize_doc(&body.doc) else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "doc 需要是对象");
@@ -1699,7 +1713,7 @@ pub(crate) async fn score_resume(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let row = match query_one(
         &state,
@@ -1758,7 +1772,7 @@ pub(crate) async fn submit_feedback(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let content = body.content.trim();
     if content.is_empty() {
@@ -1806,7 +1820,7 @@ pub(crate) async fn list_service_records(
 ) -> Response {
     let principal = match gated(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let kind = q.r#type.trim();
     if !kind.is_empty() && !matches!(kind, "match" | "score" | "improve" | "appointment") {
@@ -1859,7 +1873,7 @@ pub(crate) async fn list_service_records(
 async fn gated(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<common::looma::Principal, Response> {
+) -> Result<common::looma::Principal, Box<Response>> {
     let principal = resolve_principal(state, headers, AuthMode::Required).await?;
     require_consent(state, &principal, "jobseeker_core").await?;
     Ok(principal)
@@ -1901,12 +1915,19 @@ fn session_json(row: &sea_orm::QueryResult) -> Value {
     })
 }
 
+fn shanghai_now() -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    let tz = chrono::FixedOffset::east_opt(8 * 3600)?;
+    Some(chrono::Utc::now().with_timezone(&tz))
+}
+
 fn past_deadline(deadline: &str) -> bool {
     let deadline = deadline.trim();
     if deadline.len() < 16 {
         return false;
     }
-    let now = chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
+    let Some(now) = shanghai_now() else {
+        return false;
+    };
     let now_s = now.format("%Y-%m-%d %H:%M").to_string();
     deadline < now_s.as_str()
 }
@@ -2203,8 +2224,8 @@ mod tests {
     use super::{
         appointment_record_json, demo_seed_allowed, is_jobfair_job, normalize_doc, normalize_role,
         paging_plan, past_deadline, rank_jobs_by_signals, recommend_limit, score_doc,
-        seeking_decision, session_label_of, upcoming_demo_sessions, CatalogCompany, JobsWireQuery,
-        SeekingDecision,
+        seeking_decision, session_label_of, upcoming_demo_sessions, AppointmentRecord,
+        CatalogCompany, JobsWireQuery, SeekingDecision,
     };
     use serde_json::json;
 
@@ -2235,16 +2256,16 @@ mod tests {
     fn appointment_record_carries_wire_keys() {
         // 小程序 appointment 页读 record.session_label / submitted_at，
         // mock 与鸿蒙另认 camelCase；id_number 绝不回显。
-        let record = appointment_record_json(
-            "ap-1",
-            "jobseeker",
-            "陈嘉禾",
-            "s-1",
-            "1 号馆 主会场",
-            "2026-12-20",
-            "09:00-12:00",
-            "2026-12-12 10:00",
-        );
+        let record = appointment_record_json(AppointmentRecord {
+            id: "ap-1",
+            role: "jobseeker",
+            name: "陈嘉禾",
+            session_id: "s-1",
+            venue: "1 号馆 主会场",
+            date: "2026-12-20",
+            time_slot: "09:00-12:00",
+            submitted_at: "2026-12-12 10:00",
+        });
         assert_eq!(record["session_label"], record["sessionLabel"]);
         assert!(record["session_label"]
             .as_str()

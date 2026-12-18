@@ -80,7 +80,7 @@ async fn gate(
     headers: &HeaderMap,
     mode: AuthMode,
     consent: Option<&str>,
-) -> Result<Principal, Response> {
+) -> Result<Principal, Box<Response>> {
     let principal = resolve_principal(state, headers, mode).await?;
     if let Some(scope) = consent {
         require_consent(state, &principal, scope).await?;
@@ -98,14 +98,14 @@ async fn gate_write(
     state: &AppState,
     headers: &HeaderMap,
     consent: Option<&str>,
-) -> Result<Principal, Response> {
+) -> Result<Principal, Box<Response>> {
     let principal = gate(state, headers, AuthMode::Optional, consent).await?;
     if principal.guest && headers.contains_key(axum::http::header::AUTHORIZATION) {
-        return Err(fail(
+        return Err(Box::new(fail(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
             "token 无法解析为用户，拒绝以 guest 身份写入",
-        ));
+        )));
     }
     Ok(principal)
 }
@@ -132,7 +132,7 @@ async fn parse_resume(
 ) -> Response {
     let principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let text = body.text.trim().to_string();
     if text.is_empty() {
@@ -143,11 +143,11 @@ async fn parse_resume(
         );
     }
     if let Err(r) = consume_daily(&state, &principal, Resource::ResumeParse).await {
-        return r;
+        return *r;
     }
     match analyze(&state, "resume", &text).await {
         Ok(extracted) => Json(json!({ "extracted": extracted })).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -158,7 +158,7 @@ async fn upload_resume(
 ) -> Response {
     let principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let mut filename = "resume.txt".to_string();
     let mut bytes = Vec::new();
@@ -196,7 +196,7 @@ async fn upload_resume(
         }
     };
     if let Err(r) = consume_daily(&state, &principal, Resource::ResumeParse).await {
-        return r;
+        return *r;
     }
     // 先落库再返回。提取要等本机模型，冷启动能到几十秒；终端上传任务等不到最终
     // HTTP 状态就会报 Request failed，连接还被网关的无超时读体挂住。
@@ -206,7 +206,7 @@ async fn upload_resume(
     .await
     {
         Ok(saved) => saved,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let resume_id: i64 = match id.parse() {
         Ok(n) => n,
@@ -260,7 +260,7 @@ async fn ingest_resume(
 ) -> Response {
     let principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let markdown = body.markdown.trim().to_string();
     if markdown.is_empty() {
@@ -324,7 +324,7 @@ async fn ingest_resume(
             }))
             .into_response()
         }
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -345,7 +345,7 @@ async fn improve_resume(
 ) -> Response {
     let _principal = match gate_write(&state, &headers, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let resume_text = body.resume_text.trim().to_string();
     if resume_text.is_empty() && body.extracted.is_none() {
@@ -357,13 +357,14 @@ async fn improve_resume(
     }
     let text: String = if !resume_text.is_empty() {
         resume_text.chars().take(4000).collect()
+    } else if let Some(extracted) = body.extracted.as_ref() {
+        extracted.to_string().chars().take(4000).collect()
     } else {
-        body.extracted
-            .unwrap()
-            .to_string()
-            .chars()
-            .take(4000)
-            .collect()
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "请提供简历文本(resume_text)或已解析数据(extracted)",
+        );
     };
     let focus = body.focus.trim().to_lowercase();
     let focus_prompt = match focus.as_str() {
@@ -395,7 +396,7 @@ async fn improve_resume(
 async fn list_resumes(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, None).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let rows = match documents::Entity::find()
         .filter(owner_filter(&principal.user_id))
@@ -437,7 +438,7 @@ async fn list_templates(State(state): State<AppState>, headers: HeaderMap) -> Re
     // 契约 auth: optional、无 consent：游客可浏览目录，登录不写库、不建 users 行
     // （Auto 建档对目录浏览没有意义，但保持与 upload/ingest 同一入口语义最简单）。
     if let Err(r) = gate(&state, &headers, AuthMode::Optional, None).await {
-        return r;
+        return *r;
     }
     let templates = template_catalog();
     let total = templates.len();
@@ -532,7 +533,7 @@ fn blacklist_item_json(row: &resume_blacklist::Model) -> Value {
 async fn list_blacklist(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let total = match resume_blacklist::Entity::find()
         .filter(resume_blacklist::Column::UserId.eq(principal.user_id.clone()))
@@ -593,7 +594,7 @@ async fn add_blacklist(
 ) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
 
     let match_kind = body.match_kind.trim().to_lowercase();
@@ -704,7 +705,7 @@ async fn remove_blacklist(
 ) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let id = item_id.trim();
     if id.is_empty() {
@@ -781,7 +782,7 @@ async fn analysis_resume(
     // 未授权 → 403 consent_required（consent.rs 统一口径，dev 旁路 ZERVI_DEV_BYPASS_CONSENT=1）。
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let resume_id = q.resume_id.trim();
     if resume_id.is_empty() {
@@ -1031,29 +1032,29 @@ pub(crate) fn partition_grants(
 
 /// `:resume_id` 解析失败与「不是本人简历」都回 404：
 /// 不区分「不存在」与「无权限」，避免探测他人简历是否存在。
-fn parse_resume_id(raw: &str) -> Result<i64, Response> {
+fn parse_resume_id(raw: &str) -> Result<i64, Box<Response>> {
     raw.trim()
         .parse::<i64>()
-        .map_err(|_| fail(StatusCode::NOT_FOUND, "not_found", "简历不存在"))
+        .map_err(|_| Box::new(fail(StatusCode::NOT_FOUND, "not_found", "简历不存在")))
 }
 
 async fn find_owned_resume(
     state: &AppState,
     user_id: &str,
     id: i64,
-) -> Result<documents::Model, Response> {
+) -> Result<documents::Model, Box<Response>> {
     documents::Entity::find_by_id(id)
         .filter(owner_filter(user_id))
         .one(&state.db)
         .await
         .map_err(|e| {
-            fail(
+            Box::new(fail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 e.to_string(),
-            )
+            ))
         })?
-        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "not_found", "简历不存在"))
+        .ok_or_else(|| Box::new(fail(StatusCode::NOT_FOUND, "not_found", "简历不存在")))
 }
 
 async fn detail_resume(
@@ -1063,15 +1064,15 @@ async fn detail_resume(
 ) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let id = match parse_resume_id(&resume_id) {
         Ok(id) => id,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match find_owned_resume(&state, &principal.user_id, id).await {
         Ok(row) => Json(detail_json(&row)).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -1097,7 +1098,7 @@ async fn update_resume(
 ) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.title.is_none() && body.extracted.is_none() && body.markdown.is_none() {
         return fail(
@@ -1134,11 +1135,11 @@ async fn update_resume(
     }
     let id = match parse_resume_id(&resume_id) {
         Ok(id) => id,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let row = match find_owned_resume(&state, &principal.user_id, id).await {
         Ok(row) => row,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     // merge 而不是重建：metadata 里还压着 user_id（owner 归属）与 filename，
     // 整体覆盖会直接让这份简历失去归属、从 list/detail 里消失。
@@ -1155,7 +1156,7 @@ async fn update_resume(
     }
     match persist_document(&state, row, meta, next_title, next_size).await {
         Ok(updated) => Json(detail_json(&updated)).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -1168,7 +1169,7 @@ pub(crate) async fn persist_document(
     meta: Value,
     next_title: Option<String>,
     next_size: Option<i32>,
-) -> Result<documents::Model, Response> {
+) -> Result<documents::Model, Box<Response>> {
     let active = documents::ActiveModel {
         id: Set(row.id),
         title: Set(next_title.unwrap_or_else(|| row.title.clone())),
@@ -1182,11 +1183,11 @@ pub(crate) async fn persist_document(
         processed_at: Set(row.processed_at),
     };
     active.update(&state.db).await.map_err(|e| {
-        fail(
+        Box::new(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "update_failed",
             e.to_string(),
-        )
+        ))
     })
 }
 
@@ -1199,11 +1200,11 @@ async fn get_permission(
 ) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let id = match parse_resume_id(&resume_id) {
         Ok(id) => id,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match find_owned_resume(&state, &principal.user_id, id).await {
         Ok(row) => {
@@ -1223,10 +1224,10 @@ async fn get_permission(
                     &parse_meta(updated.metadata.as_deref()),
                 ))
                 .into_response(),
-                Err(r) => r,
+                Err(r) => *r,
             }
         }
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -1248,7 +1249,7 @@ async fn put_permission(
 ) -> Response {
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let visibility = match body.visibility.as_deref() {
         Some(v) if VISIBILITY_VALUES.contains(&v) => v.to_string(),
@@ -1277,11 +1278,11 @@ async fn put_permission(
         .collect();
     let id = match parse_resume_id(&resume_id) {
         Ok(id) => id,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let row = match find_owned_resume(&state, &principal.user_id, id).await {
         Ok(row) => row,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     // 只替换 permission 子树，正文/归属/文件名原样保留（与 update 同一条写回路径）。
     let mut meta = parse_meta(row.metadata.as_deref());
@@ -1298,7 +1299,7 @@ async fn put_permission(
             &parse_meta(updated.metadata.as_deref()),
         ))
         .into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -1311,7 +1312,7 @@ async fn delete_resume(
     // 未授权 → 403 consent_required（consent.rs 统一口径，dev 旁路 ZERVI_DEV_BYPASS_CONSENT=1）。
     let principal = match gate(&state, &headers, AuthMode::Required, Some("jobseeker_core")).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Ok(id) = resume_id.parse::<i64>() else {
         return fail(StatusCode::NOT_FOUND, "not_found", "简历不存在");
@@ -1342,7 +1343,7 @@ async fn insert_resume(
     extracted: Option<Value>,
     doc_status: &str,
     content_fp: Option<&str>,
-) -> Result<(String, String), Response> {
+) -> Result<(String, String), Box<Response>> {
     let owner = principal.user_id.clone();
     let mut meta = json!({
         "markdown": markdown,
@@ -1369,21 +1370,21 @@ async fn insert_resume(
         processed_at: Set(None),
     };
     let inserted = model.insert(&state.db).await.map_err(|e| {
-        fail(
+        Box::new(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             format!("入库失败: {e}"),
-        )
+        ))
     })?;
     let final_path = format!("resume/{owner}/{}_{filename}", inserted.id);
     let mut active: documents::ActiveModel = inserted.clone().into();
     active.file_path = Set(final_path.clone());
     active.update(&state.db).await.map_err(|e| {
-        fail(
+        Box::new(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             format!("入库失败: {e}"),
-        )
+        ))
     })?;
     Ok((inserted.id.to_string(), final_path))
 }
@@ -1438,22 +1439,22 @@ fn build_extract_prompt(doc_type: &str, text: &str) -> String {
     }
 }
 
-async fn analyze(state: &AppState, doc_type: &str, text: &str) -> Result<Value, Response> {
+async fn analyze(state: &AppState, doc_type: &str, text: &str) -> Result<Value, Box<Response>> {
     let clipped: String = text.chars().take(4000).collect();
     let prompt = build_extract_prompt(doc_type, &clipped);
     let Some(raw) = common::looma::call_llm_unredacted(&state.settings, &prompt, 0.1).await else {
-        return Err(fail(
+        return Err(Box::new(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "parse_failed",
             "AI 服务暂不可用（模型未配置、区域过滤后无候选，或上游失败）",
-        ));
+        )));
     };
     parse_json_block(&raw).ok_or_else(|| {
-        fail(
+        Box::new(fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "parse_failed",
             "AI 返回了内容但未能解析为有效 JSON",
-        )
+        ))
     })
 }
 

@@ -54,7 +54,7 @@ impl DocumentProcessor {
         enable_pyresparser: bool,
         enable_ocr: bool,
         enable_mineru: bool,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         Self::new_with_llm(
             Arc::new(deepseek) as Arc<dyn LLMClient>,
             pyresparser_url,
@@ -77,7 +77,7 @@ impl DocumentProcessor {
         enable_pyresparser: bool,
         enable_ocr: bool,
         enable_mineru: bool,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         Self::new_with_llm(
             Arc::new(local_llm) as Arc<dyn LLMClient>,
             pyresparser_url,
@@ -98,7 +98,7 @@ impl DocumentProcessor {
         enable_pyresparser: bool,
         enable_ocr: bool,
         enable_mineru: bool,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         let temp_dir = PathBuf::from("./temp_uploads");
         std::fs::create_dir_all(&temp_dir).ok();
 
@@ -113,11 +113,17 @@ impl DocumentProcessor {
         let jd_parser = Arc::new(JDParser::new());
 
         // 初始化客户端
-        let pyresparser = Arc::new(PyResParserClient::new(pyresparser_url));
+        let pyresparser =
+            Arc::new(PyResParserClient::new(pyresparser_url).map_err(|e| anyhow::anyhow!("{e}"))?);
         let paddleocr = Arc::new(PaddleOCRClient::new(paddleocr_url));
-        let mineru = mineru_url.map(|url| Arc::new(MinerUClient::new(Some(url))));
+        let mineru = match mineru_url {
+            Some(url) => Some(Arc::new(
+                MinerUClient::new(Some(url)).map_err(|e| anyhow::anyhow!("{e}"))?,
+            )),
+            None => None,
+        };
 
-        Self {
+        Ok(Self {
             _router: Arc::new(router),
             classifier,
             jd_parser,
@@ -128,7 +134,7 @@ impl DocumentProcessor {
             temp_dir,
             _enable_intelligent_routing: enable_pyresparser || enable_mineru,
             enable_ocr,
-        }
+        })
     }
 
     /// 完整的文档处理流程
@@ -402,8 +408,6 @@ impl DocumentProcessor {
         // 5. 传统分类（向后兼容）
         let category = if has_resume_info {
             Self::classify_document(&extracted_info, &parsed.text)
-        } else if has_poetry_profile {
-            DocumentCategory::Other // 诗人档案归类为Other，但会单独存储
         } else {
             DocumentCategory::Other
         };
@@ -425,7 +429,7 @@ impl DocumentProcessor {
             // 基于诗人档案的完整性计算质量置信度
             poetry_profile
                 .as_ref()
-                .map(|p| Self::estimate_poetry_confidence(p))
+                .map(Self::estimate_poetry_confidence)
                 .unwrap_or(0.0)
         } else {
             0.0
@@ -437,7 +441,7 @@ impl DocumentProcessor {
         };
         let ocr_confidence =
             final_ocr_text_length.map(|len| Self::estimate_ocr_confidence(len.max(0) as usize));
-        let jd_confidence = jd_info.as_ref().map(|jd| Self::estimate_jd_confidence(jd));
+        let jd_confidence = jd_info.as_ref().map(Self::estimate_jd_confidence);
 
         let total_duration = start.elapsed();
         tracing::info!(
@@ -479,7 +483,18 @@ impl DocumentProcessor {
 
         for (i, (name, data)) in files.into_iter().enumerate() {
             let processor = self.clone();
-            let permit = semaphore.clone().acquire_owned().await.unwrap();
+            let permit = match semaphore.clone().acquire_owned().await {
+                Ok(permit) => permit,
+                Err(e) => {
+                    results.push(ProcessResult {
+                        file_name: name,
+                        status: "failed".to_string(),
+                        processed: None,
+                        error: Some(format!("Semaphore closed: {e}")),
+                    });
+                    continue;
+                }
+            };
 
             let task = tokio::spawn(async move {
                 tracing::info!("[{}/{}] 处理文档: {}", i + 1, total, name);
@@ -666,9 +681,7 @@ impl DocumentProcessor {
         } else {
             let ratio: f64 = score / total;
             // 结合DeepSeek返回的置信度
-            let combined =
-                (ratio * 0.6 + profile.extraction_confidence * 0.4).clamp(0.0_f64, 1.0_f64);
-            combined
+            (ratio * 0.6 + profile.extraction_confidence * 0.4).clamp(0.0_f64, 1.0_f64)
         }
     }
 }

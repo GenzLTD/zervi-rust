@@ -35,11 +35,11 @@ pub async fn profile(State(state): State<AppState>, req: Request) -> Response {
     let headers = req.headers().clone();
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let user_id = match bearer_sub(&headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     match load_profile(&db, &user_id).await {
         Ok(body) => Json(body).into_response(),
@@ -70,11 +70,11 @@ pub async fn sync(State(state): State<AppState>, req: Request) -> Response {
     };
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let user_id = match bearer_sub(&parts.headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let id = uuid::Uuid::new_v4().to_string();
     let result = sqlx::query(
@@ -160,11 +160,11 @@ pub async fn mission_complete(State(state): State<AppState>, req: Request) -> Re
     }
     let db = match db_or_503(&state) {
         Ok(db) => db,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let user_id = match bearer_sub(&parts.headers) {
         Ok(sub) => sub,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
 
     // 幂等检查：同一 (user, mission) 只发一次 XP

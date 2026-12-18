@@ -60,7 +60,7 @@ struct AppState {
 /// 一致性缺口，收敛方案待定，勿假定两边会自动同步。**
 const LOOMA_LEGACY_PORT: u16 = 5200;
 
-fn app() -> Router {
+fn app() -> anyhow::Result<Router> {
     // 创建状态
     //
     // ⚠️ `reqwest` 默认会读取环境变量 `HTTP_PROXY` / `HTTPS_PROXY`，
@@ -77,7 +77,7 @@ fn app() -> Router {
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(360))
         .build()
-        .expect("failed to build reqwest client");
+        .map_err(|e| anyhow::anyhow!("failed to build reqwest client: {e}"))?;
 
     let state = AppState {
         http_client,
@@ -305,7 +305,7 @@ fn app() -> Router {
         router
     };
 
-    router.layer(cors).with_state(state)
+    Ok(router.layer(cors).with_state(state))
 }
 
 #[tokio::main]
@@ -328,7 +328,7 @@ async fn main() -> anyhow::Result<()> {
         info!("🔑 本地开发账号体系已启用：/v1/auth/register|login|me|wechat、game profile、profile_share（生产请用 Supabase Auth）");
     }
 
-    let app = app();
+    let app = app()?;
 
     // 启动服务器（默认 3333；GATEWAY_PORT 可覆盖，Windows 保留端口冲突时用）
     let port: u16 = std::env::var("GATEWAY_PORT")
@@ -440,7 +440,7 @@ async fn route_to_user_service(State(state): State<AppState>, req: Request) -> R
 async fn route_to_jobfirst_slice(State(state): State<AppState>, mut req: Request) -> Response {
     if let Err(resp) = tatha::authenticate_and_stamp(&mut req).await {
         tracing::warn!("🚫 /api/v1/slice rejected: no identity");
-        return resp;
+        return *resp;
     }
     // D7：端口让到 3008，避免与 application-service（3005）撞车。
     route_to_service(&state, "jobfirst-slice-service", 3008, req).await
@@ -703,8 +703,8 @@ mod tests {
     use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
     use serde_json::{json, Value};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::sync::Mutex;
 
     // ── 测试夹具 ──
     //
@@ -719,7 +719,7 @@ mod tests {
     const ES_KID: &str = "test-es256-key";
     const ES_JWKS: &str = r#"{"keys":[{"kty":"EC","crv":"P-256","kid":"test-es256-key","x":"ms838wlssr0NRhf_YNGM9oBxV63fZjOT1zcUlB6D2lo","y":"uooQG1fUzOdpmzf9syMzKztmGp_GJjhKVROKWx1L_fU","alg":"ES256","use":"sig"}]}"#;
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    static ENV_LOCK: Mutex<()> = Mutex::const_new(());
 
     /// 起一个临时 server，返回其 base URL（端口由 OS 分配）。
     async fn spawn(router: Router) -> String {
@@ -829,11 +829,11 @@ mod tests {
 
     #[tokio::test]
     async fn hs256_valid_token_is_accepted() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let resp = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -851,11 +851,11 @@ mod tests {
 
     #[tokio::test]
     async fn forged_and_expired_tokens_are_rejected() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let client = reqwest::Client::new();
 
         let r = client
@@ -881,7 +881,7 @@ mod tests {
     /// HS384 属 HMAC 族但不在白名单内 —— ADR 只提 HS256 轨，其余一律拒。
     #[tokio::test]
     async fn hs384_is_rejected() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
         std::env::remove_var("GATEWAY_JWKS_URL");
 
@@ -894,7 +894,7 @@ mod tests {
         )
         .unwrap();
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header("authorization", format!("Bearer {}", tok))
@@ -907,12 +907,12 @@ mod tests {
     /// `/v1/mbti` 不要求 token，并原样转到 Tatha 的同名路径。
     #[tokio::test]
     async fn mbti_proxies_without_auth() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::remove_var("GATEWAY_JWKS_URL");
         let upstream = spawn(echo_router()).await;
         std::env::set_var("TATHA_BASE_URL", &upstream);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/mbti", gw))
             .body(r#"{"text":"独立思考，注重逻辑和计划"}"#)
@@ -952,10 +952,10 @@ mod tests {
     /// 问答由网关自己回答，不转发到 Tatha / looma。未登录不能打到本机模型。
     #[tokio::test]
     async fn ask_rejects_anonymous() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::set_var("JWT_SECRET", ASK_SECRET);
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .json(&json!({"query": "怎么准备简历"}))
@@ -968,11 +968,11 @@ mod tests {
 
     #[tokio::test]
     async fn ask_returns_answer_without_upstream() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::remove_var("TATHA_BASE_URL");
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let token = looma_token();
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
@@ -990,9 +990,9 @@ mod tests {
 
     #[tokio::test]
     async fn ask_rejects_empty_query() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         let token = looma_token();
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let status = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
@@ -1006,10 +1006,10 @@ mod tests {
 
     #[tokio::test]
     async fn ask_accepts_message_alias() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         std::env::set_var("OLLAMA_HOST", "http://127.0.0.1:1");
         let token = looma_token();
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let body: Value = reqwest::Client::new()
             .post(format!("{}/v1/ask", gw))
             .header("authorization", format!("Bearer {token}"))
@@ -1030,7 +1030,7 @@ mod tests {
     /// ES256（Supabase 原生形态）：mock JWKS + 本地 P-256 密钥端到端验证。
     #[tokio::test]
     async fn es256_valid_token_is_accepted() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         tatha::reset_jwks_cache();
 
         let counter = Arc::new(AtomicUsize::new(0));
@@ -1038,7 +1038,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1057,7 +1057,7 @@ mod tests {
     /// JWKS 轨校验 `aud=authenticated`（对齐 looma 口径）。
     #[tokio::test]
     async fn es256_wrong_audience_is_rejected() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         tatha::reset_jwks_cache();
 
         let counter = Arc::new(AtomicUsize::new(0));
@@ -1065,7 +1065,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(
@@ -1085,7 +1085,7 @@ mod tests {
     /// 缓存新鲜时命中节流 ⇒ 一次都不该出网。
     #[tokio::test]
     async fn forged_kid_does_not_amplify_jwks_fetches() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         tatha::reset_jwks_cache();
 
         let counter = Arc::new(AtomicUsize::new(0));
@@ -1093,7 +1093,7 @@ mod tests {
         std::env::set_var("GATEWAY_JWKS_URL", &jwks_url);
         std::env::set_var("GATEWAY_JWT_SECRET", HS_SECRET);
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let client = reqwest::Client::new();
 
         // 先用合法 kid 拉一次，填充缓存并推进 last_attempt_at
@@ -1135,13 +1135,13 @@ mod tests {
     /// 两轨皆未配置 ⇒ 一律 401（fail-closed）。
     #[tokio::test]
     async fn no_track_configured_rejects_everything() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = ENV_LOCK.lock().await;
         tatha::reset_jwks_cache();
         std::env::remove_var("GATEWAY_JWT_SECRET");
         std::env::remove_var("GATEWAY_JWKS_URL");
         std::env::remove_var("TATHA_BASE_URL");
 
-        let gw = spawn(app()).await;
+        let gw = spawn(app().expect("app")).await;
         let r = reqwest::Client::new()
             .get(format!("{}/v1/auth/verify", gw))
             .header(

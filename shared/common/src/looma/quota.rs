@@ -39,7 +39,7 @@ pub async fn consume_daily(
     state: &AppState,
     principal: &Principal,
     resource: Resource,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     use crate::entities::quota_records;
     let date = now_tz().date_naive().format("%Y-%m-%d").to_string();
     let limit = resource.limit(&principal.tier);
@@ -50,28 +50,28 @@ pub async fn consume_daily(
         .one(&state.db)
         .await
         .map_err(|e| {
-            fail_extra(
+            Box::new(fail_extra(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 e.to_string(),
                 json!({}),
-            )
+            ))
         })?;
 
     if let Some(row) = existing {
         let used = row.used.unwrap_or(0);
         if used >= limit {
-            return Err(quota_response(&principal.tier, resource));
+            return Err(Box::new(quota_response(&principal.tier, resource)));
         }
         let mut active: quota_records::ActiveModel = row.into();
         active.used = Set(Some(used + 1));
         active.update(&state.db).await.map_err(|e| {
-            fail_extra(
+            Box::new(fail_extra(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 e.to_string(),
                 json!({}),
-            )
+            ))
         })?;
         return Ok(());
     }
@@ -85,12 +85,12 @@ pub async fn consume_daily(
         daily_limit: Set(limit),
     };
     created.insert(&state.db).await.map_err(|e| {
-        fail_extra(
+        Box::new(fail_extra(
             StatusCode::INTERNAL_SERVER_ERROR,
             "server_error",
             e.to_string(),
             json!({}),
-        )
+        ))
     })?;
     Ok(())
 }

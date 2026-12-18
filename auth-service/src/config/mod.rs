@@ -1,4 +1,4 @@
-use config::{Config as ConfigBuilder, ConfigError, Environment, File};
+use config::{Config as ConfigBuilder, ConfigError, Environment};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, Clone)]

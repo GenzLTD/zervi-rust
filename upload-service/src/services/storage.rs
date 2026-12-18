@@ -9,18 +9,18 @@ pub struct LocalStorage {
 }
 
 impl LocalStorage {
-    pub fn new(base_dir: String, base_url: String) -> Self {
+    pub fn new(base_dir: String, base_url: String) -> Result<Self> {
         let path = PathBuf::from(&base_dir);
 
         // 确保上传目录存在
         if !path.exists() {
-            std::fs::create_dir_all(&path).expect("Failed to create upload directory");
+            std::fs::create_dir_all(&path)?;
         }
 
-        Self {
+        Ok(Self {
             base_dir: path,
             base_url,
-        }
+        })
     }
 
     /// 上传文件

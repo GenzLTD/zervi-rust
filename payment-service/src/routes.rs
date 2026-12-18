@@ -57,7 +57,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Utc};
 use common::entities::{apple_iap_transactions, iap_subscriptions, users};
 use common::looma::{fail, resolve_principal_with, AppState, AuthMode, Principal, Provision};
 use sea_orm::entity::prelude::DateTimeWithTimeZone;
@@ -65,7 +65,7 @@ use sea_orm::{
     sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
     Set,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::client::{AppStoreClient, Environment};
@@ -257,7 +257,7 @@ async fn verify(
     // 让客户端先显式绑定/建档，绝不能把订阅记到新开的孤儿 user 上。
     let principal = match resolve_payer(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
 
     let (client, verifier) = match build_client() {
@@ -300,7 +300,7 @@ async fn restore(
     // 让客户端先显式绑定/建档，绝不能把订阅记到新开的孤儿 user 上。
     let principal = match resolve_payer(&state, &headers).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
 
     let (client, verifier) = match build_client() {
@@ -388,8 +388,7 @@ async fn activate_for_user(
 
     let expires_at = tx
         .expires_date
-        .map(|ms| DateTime::from_timestamp_millis(ms).map(|d| d.to_rfc3339()))
-        .flatten()
+        .and_then(|ms| DateTime::from_timestamp_millis(ms).map(|d| d.to_rfc3339()))
         .unwrap_or_default();
     Json(json!({
         "tier": tier,
@@ -426,7 +425,7 @@ async fn apply_transition(
 
         SubscriptionAction::UpdateRenewal { auto_renew } => {
             // 只更新已存在的行（行都没有时无需动作）。
-            if let Some(_) = existing {
+            if existing.is_some() {
                 iap_subscriptions::Entity::update_many()
                     .col_expr(
                         iap_subscriptions::Column::AutoRenewStatus,
@@ -633,7 +632,7 @@ async fn upsert_subscription(
 /// `users` 里既没有 `supabase_uid == sub` 的行、也没有能唯一命中的 email 时，
 /// 这里不会新开一行，而是返回 `409 need_link`（`{"error":"need_link","reason":…}`），
 /// 由客户端先做显式绑定/建档，再回来 verify。
-async fn resolve_payer(state: &AppState, headers: &HeaderMap) -> Result<Principal, Response> {
+async fn resolve_payer(state: &AppState, headers: &HeaderMap) -> Result<Principal, Box<Response>> {
     resolve_principal_with(state, headers, AuthMode::Required, Provision::NoAutoCreate).await
 }
 
@@ -711,7 +710,7 @@ fn now_ts() -> DateTimeWithTimeZone {
 fn ms_to_ts(ms: i64) -> DateTimeWithTimeZone {
     DateTime::<Utc>::from_timestamp_millis(ms)
         .unwrap_or_default()
-        .with_timezone(&FixedOffset::east_opt(0).expect("valid offset"))
+        .fixed_offset()
 }
 
 // ============================================================

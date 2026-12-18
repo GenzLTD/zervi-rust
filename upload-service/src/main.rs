@@ -51,7 +51,7 @@ async fn health_check() -> &'static str {
 ///
 /// `DeepSeekClient` 打的是 `POST {DEEPSEEK_URL}/api/generate`，即 Ollama 原生协议，
 /// 默认 `DEEPSEEK_URL=http://localhost:11434` ⇒ 本机模型进程。不需要新的客户端。
-fn build_remote_processor(config: &Config) -> Arc<DocumentProcessor> {
+fn build_remote_processor(config: &Config) -> anyhow::Result<Arc<DocumentProcessor>> {
     tracing::info!(
         "🌐 使用进程外模型服务（Ollama 协议）: {} ({})",
         config.deepseek_url,
@@ -64,9 +64,9 @@ fn build_remote_processor(config: &Config) -> Arc<DocumentProcessor> {
         config.llm_http_timeout_secs,
         config.llm_temperature,
         config.llm_seed,
-    );
+    )?;
 
-    Arc::new(DocumentProcessor::new(
+    Ok(Arc::new(DocumentProcessor::new(
         deepseek,
         config.pyresparser_url.clone(),
         config.paddleocr_url.clone(),
@@ -74,7 +74,7 @@ fn build_remote_processor(config: &Config) -> Arc<DocumentProcessor> {
         config.enable_pyresparser,
         true, // enable_ocr - 启用OCR自动增强
         config.enable_mineru,
-    ))
+    )?))
 }
 
 /// 进程内 GGUF（需 `--features local-llm`）
@@ -100,7 +100,7 @@ fn build_local_processor(config: &Config) -> anyhow::Result<Arc<DocumentProcesso
         config.enable_pyresparser,
         true, // enable_ocr - 启用OCR自动增强
         config.enable_mineru,
-    )))
+    )?))
 }
 
 /// 未编译 `local-llm` 时的兜底：显式拒绝，而不是静默降级到进程外
@@ -127,7 +127,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("🚀 Starting Upload Service...");
 
     // 加载配置
-    let config = Config::from_env();
+    let config = Config::from_env()?;
 
     // 连接数据库（优化连接池配置）
     let mut opt = sea_orm::ConnectOptions::new(&config.database_url);
@@ -148,7 +148,7 @@ async fn main() -> anyhow::Result<()> {
     let storage = Arc::new(LocalStorage::new(
         config.upload_dir.clone(),
         config.base_url.clone(),
-    ));
+    )?);
     tracing::info!("✅ Storage initialized: {}", config.upload_dir);
 
     // 初始化JWT服务
@@ -162,7 +162,7 @@ async fn main() -> anyhow::Result<()> {
     let processor = if config.use_local_llm {
         build_local_processor(&config)?
     } else {
-        build_remote_processor(&config)
+        build_remote_processor(&config)?
     };
 
     tracing::info!("✅ Document processor initialized (智能路由系统)");
