@@ -3,26 +3,37 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `query_logs` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "query_logs")]
 pub struct Model {
+    /// `query_logs.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `query_logs.query_text` 列。
     #[sea_orm(column_type = "Text")]
     pub query_text: String,
+    /// `query_logs.provider` 列。
     #[sea_orm(column_type = "Text")]
     pub provider: String,
+    /// `query_logs.response_time_ms` 列。
     #[sea_orm(column_type = "Double", nullable)]
     pub response_time_ms: Option<f64>,
+    /// `query_logs.chunk_count` 列。
     pub chunk_count: Option<i32>,
+    /// `query_logs.rating` 列。
     pub rating: Option<i32>,
+    /// `query_logs.intent_label` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub intent_label: Option<String>,
+    /// `query_logs.user_id` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub user_id: Option<String>,
+    /// `query_logs.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
 }
 
+/// `query_logs` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

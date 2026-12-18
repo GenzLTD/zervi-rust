@@ -3,20 +3,27 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `signal_ingest` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "signal_ingest")]
 pub struct Model {
+    /// `signal_ingest.signal_type` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub signal_type: String,
+    /// `signal_ingest.user_email_hash` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub user_email_hash: String,
+    /// `signal_ingest.nonce` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub nonce: String,
+    /// `signal_ingest.payload_json` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub payload_json: Option<String>,
+    /// `signal_ingest.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `signal_ingest` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 

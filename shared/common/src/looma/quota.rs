@@ -6,9 +6,12 @@ use axum::{http::StatusCode, response::Response};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde_json::json;
 
+/// 计入日配额的资源种类。
 #[derive(Clone, Copy)]
 pub enum Resource {
+    /// 简历解析。
     ResumeParse,
+    /// 职位匹配。
     JobMatch,
 }
 
@@ -35,6 +38,10 @@ impl Resource {
 }
 
 /// 日配额。不含 boost 包；超限返回 429，错误码与 looma 简历解析一致。
+///
+/// # Errors
+///
+/// 当日次数用尽时返回 429；数据库失败时返回 500。二者都是装箱 [`Response`]。
 pub async fn consume_daily(
     state: &AppState,
     principal: &Principal,

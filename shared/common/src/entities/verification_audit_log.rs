@@ -3,26 +3,36 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `verification_audit_log` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "verification_audit_log")]
 pub struct Model {
+    /// `verification_audit_log.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `verification_audit_log.share_code` 列。
     #[sea_orm(column_type = "Text")]
     pub share_code: String,
+    /// `verification_audit_log.owner_id` 列。
     #[sea_orm(column_type = "Text")]
     pub owner_id: String,
+    /// `verification_audit_log.verifier_info` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub verifier_info: Option<String>,
+    /// `verification_audit_log.attestation_ids` 列。
     #[sea_orm(column_type = "Text")]
     pub attestation_ids: String,
+    /// `verification_audit_log.result` 列。
     #[sea_orm(column_type = "Text")]
     pub result: String,
+    /// `verification_audit_log.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `verification_audit_log` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::OwnerId",

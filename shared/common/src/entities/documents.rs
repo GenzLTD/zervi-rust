@@ -3,31 +3,45 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `documents` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "documents")]
 pub struct Model {
+    /// `documents.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `documents.title` 列。
     #[sea_orm(column_type = "Text")]
     pub title: String,
+    /// `documents.file_path` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub file_path: String,
+    /// `documents.doc_type` 列。
     #[sea_orm(column_type = "Text")]
     pub doc_type: String,
+    /// `documents.file_size` 列。
     pub file_size: Option<i32>,
+    /// `documents.metadata` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata: Option<String>,
+    /// `documents.status` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub status: Option<String>,
+    /// `documents.chunk_count` 列。
     pub chunk_count: Option<i32>,
+    /// `documents.created_at` 列。
     pub created_at: DateTimeWithTimeZone,
+    /// `documents.processed_at` 列。
     pub processed_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `documents` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Applications`。
     #[sea_orm(has_many = "super::applications::Entity")]
     Applications,
+    /// 关联 `Chunks`。
     #[sea_orm(has_many = "super::chunks::Entity")]
     Chunks,
 }

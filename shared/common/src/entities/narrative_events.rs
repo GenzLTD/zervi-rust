@@ -3,28 +3,39 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `narrative_events` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "narrative_events")]
 pub struct Model {
+    /// `narrative_events.id` 列。
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// `narrative_events.session_id` 列。
     #[sea_orm(column_type = "Text")]
     pub session_id: String,
+    /// `narrative_events.event_type` 列。
     #[sea_orm(column_type = "Text")]
     pub event_type: String,
+    /// `narrative_events.domain` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub domain: Option<String>,
+    /// `narrative_events.choice` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub choice: Option<String>,
+    /// `narrative_events.navigator_line` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub navigator_line: Option<String>,
+    /// `narrative_events.metadata_json` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub metadata_json: Option<String>,
+    /// `narrative_events.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `narrative_events` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `NarrativeSessions`。
     #[sea_orm(
         belongs_to = "super::narrative_sessions::Entity",
         from = "Column::SessionId",

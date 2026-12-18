@@ -3,96 +3,142 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `users` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "users")]
 pub struct Model {
+    /// `users.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `users.email` 列。
     #[sea_orm(column_type = "Text", nullable, unique)]
     pub email: Option<String>,
+    /// `users.email_hash` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub email_hash: Option<String>,
+    /// `users.password_hash` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub password_hash: Option<String>,
+    /// `users.wechat_openid` 列。
     #[sea_orm(column_type = "Text", nullable, unique)]
     pub wechat_openid: Option<String>,
+    /// `users.supabase_uid` 列。
     #[sea_orm(column_type = "Text", nullable, unique)]
     pub supabase_uid: Option<String>,
+    /// `users.name` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub name: Option<String>,
+    /// `users.tier` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub tier: Option<String>,
+    /// `users.role` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub role: Option<String>,
+    /// `users.is_early_adopter` 列。
     pub is_early_adopter: Option<i32>,
+    /// `users.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
+    /// `users.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `users` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Applications`。
     #[sea_orm(has_many = "super::applications::Entity")]
     Applications,
+    /// 关联 `BoostConsumptions`。
     #[sea_orm(has_many = "super::boost_consumptions::Entity")]
     BoostConsumptions,
+    /// 关联 `BoostPacks`。
     #[sea_orm(has_many = "super::boost_packs::Entity")]
     BoostPacks,
+    /// 关联 `Candidates`。
     #[sea_orm(has_many = "super::candidates::Entity")]
     Candidates,
+    /// 关联 `ChallengeEntries`。
     #[sea_orm(has_many = "super::challenge_entries::Entity")]
     ChallengeEntries,
+    /// 关联 `Consents`。
     #[sea_orm(has_many = "super::consents::Entity")]
     Consents,
+    /// 关联 `DomainVisits`。
     #[sea_orm(has_many = "super::domain_visits::Entity")]
     DomainVisits,
+    /// 关联 `EmergentStrategyLog`。
     #[sea_orm(has_many = "super::emergent_strategy_log::Entity")]
     EmergentStrategyLog,
+    /// 关联 `EnterpriseUsers`。
     #[sea_orm(has_many = "super::enterprise_users::Entity")]
     EnterpriseUsers,
+    /// 关联 `FleetMembers`。
     #[sea_orm(has_many = "super::fleet_members::Entity")]
     FleetMembers,
+    /// 关联 `Fleets`。
     #[sea_orm(has_many = "super::fleets::Entity")]
     Fleets,
+    /// 关联 `GameProfiles`。
     #[sea_orm(has_one = "super::game_profiles::Entity")]
     GameProfiles,
+    /// 关联 `HuaweiPushTokens`。
     #[sea_orm(has_many = "super::huawei_push_tokens::Entity")]
     HuaweiPushTokens,
+    /// 关联 `JobPosts`。
     #[sea_orm(has_many = "super::job_posts::Entity")]
     JobPosts,
+    /// 关联 `MatchReports`。
     #[sea_orm(has_many = "super::match_reports::Entity")]
     MatchReports,
+    /// 关联 `MissionCompletions`。
     #[sea_orm(has_many = "super::mission_completions::Entity")]
     MissionCompletions,
+    /// 关联 `NarrativeSessions`。
     #[sea_orm(has_many = "super::narrative_sessions::Entity")]
     NarrativeSessions,
+    /// 关联 `NavigatorMemories`。
     #[sea_orm(has_many = "super::navigator_memories::Entity")]
     NavigatorMemories,
+    /// 关联 `Orders`。
     #[sea_orm(has_many = "super::orders::Entity")]
     Orders,
+    /// 关联 `QuizSessions`。
     #[sea_orm(has_many = "super::quiz_sessions::Entity")]
     QuizSessions,
+    /// 关联 `QuotaRecords`。
     #[sea_orm(has_many = "super::quota_records::Entity")]
     QuotaRecords,
+    /// 关联 `ReportSharing`。
     #[sea_orm(has_many = "super::report_sharing::Entity")]
     ReportSharing,
+    /// 关联 `SalesInquiries`。
     #[sea_orm(has_many = "super::sales_inquiries::Entity")]
     SalesInquiries,
+    /// 关联 `ShareCodes`。
     #[sea_orm(has_many = "super::share_codes::Entity")]
     ShareCodes,
+    /// 关联 `Subscriptions`。
     #[sea_orm(has_one = "super::subscriptions::Entity")]
     Subscriptions,
+    /// 关联 `TimelineEvents`。
     #[sea_orm(has_many = "super::timeline_events::Entity")]
     TimelineEvents,
+    /// 关联 `TrustAttestations`。
     #[sea_orm(has_many = "super::trust_attestations::Entity")]
     TrustAttestations,
+    /// 关联 `TrustMemories`。
     #[sea_orm(has_many = "super::trust_memories::Entity")]
     TrustMemories,
+    /// 关联 `UsageLogs`。
     #[sea_orm(has_many = "super::usage_logs::Entity")]
     UsageLogs,
+    /// 关联 `UserIdentities`。
     #[sea_orm(has_many = "super::user_identities::Entity")]
     UserIdentities,
+    /// 关联 `ValueImprints`。
     #[sea_orm(has_many = "super::value_imprints::Entity")]
     ValueImprints,
+    /// 关联 `VerificationAuditLog`。
     #[sea_orm(has_many = "super::verification_audit_log::Entity")]
     VerificationAuditLog,
 }

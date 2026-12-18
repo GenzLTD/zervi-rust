@@ -3,21 +3,29 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `mission_completions` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "mission_completions")]
 pub struct Model {
+    /// `mission_completions.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `mission_completions.user_id` 列。
     #[sea_orm(column_type = "Text")]
     pub user_id: String,
+    /// `mission_completions.mission_id` 列。
     #[sea_orm(column_type = "Text")]
     pub mission_id: String,
+    /// `mission_completions.xp_reward` 列。
     pub xp_reward: Option<i32>,
+    /// `mission_completions.completed_at` 列。
     pub completed_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `mission_completions` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

@@ -3,26 +3,37 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `invite_codes` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "invite_codes")]
 pub struct Model {
+    /// `invite_codes.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `invite_codes.code` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub code: String,
+    /// `invite_codes.created_by` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub created_by: Option<String>,
+    /// `invite_codes.used_by` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub used_by: Option<String>,
+    /// `invite_codes.tier_grant` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub tier_grant: Option<String>,
+    /// `invite_codes.expires_at` 列。
     pub expires_at: Option<DateTimeWithTimeZone>,
+    /// `invite_codes.used_at` 列。
     pub used_at: Option<DateTimeWithTimeZone>,
+    /// `invite_codes.created_at` 列。
     pub created_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `invite_codes` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users2`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::CreatedBy",
@@ -31,6 +42,7 @@ pub enum Relation {
         on_delete = "NoAction"
     )]
     Users2,
+    /// 关联 `Users1`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UsedBy",

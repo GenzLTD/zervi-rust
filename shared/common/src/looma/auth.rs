@@ -10,17 +10,25 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// 已解析的调用方身份。
 #[derive(Clone, Debug)]
 pub struct Principal {
+    /// `users.id`。
     pub user_id: String,
+    /// 会员档，缺省 `"free"`。
     pub tier: String,
+    /// 角色，缺省 `"user"`。
     pub role: String,
+    /// 无登录态时的访客身份。
     pub guest: bool,
 }
 
+/// 接口对登录态的要求。
 #[derive(Clone, Copy)]
 pub enum AuthMode {
+    /// 无有效身份则拒绝。
     Required,
+    /// 无有效身份时降为访客。
     Optional,
 }
 
@@ -55,6 +63,11 @@ struct Claims {
     user_metadata: Option<Value>,
 }
 
+/// 从请求头解析登录态，建档策略为 [`Provision::Auto`]。
+///
+/// # Errors
+///
+/// 令牌无效、身份冲突或数据库失败时返回已装箱的 HTTP [`Response`]。
 pub async fn resolve_principal(
     state: &AppState,
     headers: &HeaderMap,
@@ -67,6 +80,10 @@ pub async fn resolve_principal(
 ///
 /// 写钱路径（payment 的 verify / restore）必须传 [`Provision::NoAutoCreate`]：
 /// 认不出身份时宁可 409，也不能新开一行。
+///
+/// # Errors
+///
+/// 令牌无效、需要显式绑定、身份冲突或数据库失败时返回已装箱的 HTTP [`Response`]。
 pub async fn resolve_principal_with(
     state: &AppState,
     headers: &HeaderMap,
@@ -481,6 +498,11 @@ fn principal_from_user(user: crate::entities::users::Model) -> Principal {
     }
 }
 
+/// 要求 `principal.tier` 不低于 `min_tier`。
+///
+/// # Errors
+///
+/// 档位不足时返回 403 的装箱 [`Response`]。
 pub fn require_tier(principal: &Principal, min_tier: &str) -> Result<(), Box<Response>> {
     let rank = |t: &str| match t {
         "guest" => -1,

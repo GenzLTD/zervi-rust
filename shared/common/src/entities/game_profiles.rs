@@ -3,26 +3,37 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `game_profiles` 表的 SeaORM 行模型。
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "game_profiles")]
 pub struct Model {
+    /// `game_profiles.id` 列。
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub id: String,
+    /// `game_profiles.user_id` 列。
     #[sea_orm(column_type = "Text", unique)]
     pub user_id: String,
+    /// `game_profiles.identity` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub identity: Option<String>,
+    /// `game_profiles.personality_type` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub personality_type: Option<String>,
+    /// `game_profiles.personality_detail` 列。
     #[sea_orm(column_type = "Text", nullable)]
     pub personality_detail: Option<String>,
+    /// `game_profiles.xp` 列。
     pub xp: Option<i32>,
+    /// `game_profiles.level` 列。
     pub level: Option<i32>,
+    /// `game_profiles.updated_at` 列。
     pub updated_at: Option<DateTimeWithTimeZone>,
 }
 
+/// `game_profiles` 表的 SeaORM 关系。
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    /// 关联 `Users`。
     #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",

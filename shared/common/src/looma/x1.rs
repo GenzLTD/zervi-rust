@@ -5,27 +5,45 @@ use serde::Deserialize;
 use serde_json::json;
 use std::time::Duration;
 
+/// 从环境变量读取的进程配置。
 #[derive(Clone, Debug)]
 pub struct Settings {
+    /// `DATABASE_URL`。
     pub database_url: String,
+    /// `DEPLOY_REGION`；未设置时按海外处理。
     pub deploy_region: String,
+    /// `JWT_SECRET`。
     pub jwt_secret: String,
+    /// `SUPABASE_JWT_SECRET`。
     pub supabase_jwt_secret: String,
+    /// `SUPABASE_JWKS_URL`。
     pub supabase_jwks_url: String,
+    /// `LLM_PROVIDER_ORDER`，逗号分隔。
     pub llm_provider_order: String,
+    /// `DEEPSEEK_API_KEY`。
     pub deepseek_api_key: String,
+    /// `DEEPSEEK_BASE_URL`。
     pub deepseek_base_url: String,
+    /// `DEEPSEEK_MODEL`。
     pub deepseek_model: String,
+    /// `OPENAI_API_KEY`。
     pub openai_api_key: String,
+    /// `OPENAI_BASE_URL`。
     pub openai_base_url: String,
+    /// `OPENAI_MODEL`。
     pub openai_model: String,
+    /// `OLLAMA_HOST`。
     pub ollama_host: String,
+    /// `OLLAMA_MODEL`。
     pub ollama_model: String,
+    /// `OLLAMA_NUM_CTX`，夹在 512..=131072。
     pub ollama_num_ctx: u32,
+    /// `QCC_MCP_BASE_URL`。
     pub qcc_mcp_base_url: String,
 }
 
 impl Settings {
+    /// 读取环境变量；缺省值面向本地 genzltd / 本机模型。
     pub fn from_env() -> Self {
         Self {
             database_url: std::env::var("DATABASE_URL")
@@ -62,15 +80,18 @@ impl Settings {
         }
     }
 
+    /// 当前部署是否按海外区处理。
     pub fn overseas(&self) -> bool {
         is_overseas_deploy(&self.deploy_region)
     }
 
+    /// 按区域过滤后的 LLM provider 顺序。
     pub fn provider_order(&self) -> Vec<String> {
         safe_llm_provider_order(Some(&self.llm_provider_order), self.overseas())
     }
 }
 
+/// `CN` / `CHINA` / `CHN` 视为境内，其余（含空值）视为海外。
 pub fn is_overseas_deploy(region: &str) -> bool {
     !matches!(
         region.trim().to_uppercase().as_str(),
@@ -197,6 +218,7 @@ pub fn unredacted_llm_providers(settings: &Settings) -> Vec<String> {
     filter_unredacted_providers(settings.provider_order(), allow_cloud_for_unredacted())
 }
 
+/// `allow_cloud` 为 false 时只保留 `ollama`。
 pub fn filter_unredacted_providers(order: Vec<String>, allow_cloud: bool) -> Vec<String> {
     if allow_cloud {
         order

@@ -32,6 +32,10 @@ pub struct ServiceTokenClaims {
 /// # Returns
 /// * `Result<String>` - JWT Token字符串
 ///
+/// # Errors
+///
+/// HS256 编码失败时返回错误。
+///
 /// # Example
 /// ```
 /// use service_auth::generate_service_token;
@@ -60,6 +64,10 @@ pub fn generate_service_token(service_id: &str, target: &str, secret: &str) -> R
 }
 
 /// 验证服务Token（如果需要在Rust端验证）
+///
+/// # Errors
+///
+/// 令牌无法解码、签名不匹配，或 `target` 与期望值不一致时返回错误。
 pub fn verify_service_token(
     token: &str,
     secret: &str,
@@ -88,6 +96,10 @@ pub mod http {
     use reqwest::{Client, Response};
 
     /// 带服务Token的HTTP POST请求
+    ///
+    /// # Errors
+    ///
+    /// 令牌签发失败或 HTTP 请求失败时返回错误。
     pub async fn post_with_service_token(
         client: &Client,
         url: &str,
@@ -110,6 +122,10 @@ pub mod http {
     }
 
     /// 带服务Token的multipart请求
+    ///
+    /// # Errors
+    ///
+    /// 令牌签发失败或 HTTP 请求失败时返回错误。
     pub async fn post_multipart_with_service_token(
         client: &Client,
         url: &str,

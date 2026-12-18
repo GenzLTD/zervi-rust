@@ -34,36 +34,59 @@ const SANDBOX_HOST: &str = "https://api.storekit-sandbox.itunes.apple.com";
 
 /// 订阅状态码（Apple status 值，非 HTTP）。
 pub mod status {
+    /// 订阅有效。
     pub const ACTIVE: i32 = 1;
+    /// 订阅已过期。
     pub const EXPIRED: i32 = 2;
+    /// 扣款重试中。
     pub const BILLING_RETRY: i32 = 3;
+    /// 宽限期。
     pub const GRACE_PERIOD: i32 = 4;
+    /// 订阅已撤销。
     pub const REVOKED: i32 = 5;
 }
 
 #[derive(Debug, Error)]
+/// App Store Server API 调用错误。
 pub enum ClientError {
     #[error("http transport failed: {0}")]
+    /// HTTP 传输失败。
     Http(#[from] reqwest::Error),
     #[error("app store responded {status}: {body}")]
-    Api { status: u16, body: String },
+    /// Apple 返回非成功状态。
+    Api {
+        /// HTTP 状态码。
+        status: u16,
+        /// Apple 响应体。
+        body: String,
+    },
     #[error("jwt signing failed: {0}")]
+    /// 请求令牌签发失败。
     Jwt(#[from] JwtError),
     #[error("response jws decode failed: {0}")]
+    /// 响应 JSON 或内层 JWS 解码失败。
     Decode(String),
     /// Apple 限流 / 5xx —— routes 层可安全重试。
     #[error("app store transient failure (status {status})")]
-    Transient { status: u16 },
+    /// Apple 限流或 5xx，可重试。
+    Transient {
+        /// HTTP 状态码。
+        status: u16,
+    },
 }
 
 /// App Store 返回的响应一律 camelCase（与外层通知 JWS 同风格）。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionStatus {
+    /// Sandbox 或 Production。
     pub environment: String,
+    /// 应用 Bundle ID。
     pub bundle_id: String,
     #[serde(default)]
+    /// App Apple ID；部分响应可能缺失。
     pub app_apple_id: Option<i64>,
+    /// 各 original transaction 的最新状态。
     pub last_transactions: Vec<LastTransaction>,
 }
 
@@ -71,10 +94,13 @@ pub struct SubscriptionStatus {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastTransaction {
+    /// 原始交易 ID。
     pub original_transaction_id: String,
     /// 见 [`status`] 模块常量。
     pub status: i32,
+    /// 内层交易 JWS。
     pub signed_transaction_info: String,
+    /// 内层续期 JWS。
     pub signed_renewal_info: String,
 }
 
@@ -97,8 +123,11 @@ struct HistoryResponse {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// App Store API 环境。
 pub enum Environment {
+    /// 沙盒环境。
     Sandbox,
+    /// 生产环境。
     Production,
 }
 
@@ -111,6 +140,7 @@ impl Environment {
         }
     }
 
+    /// 解析 Apple 环境字符串；无法识别时返回 `None`。
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "Sandbox" => Some(Self::Sandbox),
@@ -127,6 +157,7 @@ impl Environment {
     }
 }
 
+/// App Store Server API 客户端。
 pub struct AppStoreClient {
     http: reqwest::Client,
     env: Environment,
@@ -134,6 +165,11 @@ pub struct AppStoreClient {
 }
 
 impl AppStoreClient {
+    /// 构造客户端。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败或私钥无法加载时返回错误。
     pub fn new(env: Environment, config: AppleJwtConfig) -> Result<Self, ClientError> {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
@@ -145,6 +181,7 @@ impl AppStoreClient {
         })
     }
 
+    /// 返回客户端绑定的环境。
     pub fn environment(&self) -> Environment {
         self.env
     }
@@ -174,6 +211,10 @@ impl AppStoreClient {
     }
 
     /// 单笔交易。响应是 JWS 包装，验签后给出 `TransactionInfo`。
+    ///
+    /// # Errors
+    ///
+    /// HTTP、Apple API、JWS 或 JSON 解码失败时返回错误。
     pub async fn transaction(
         &self,
         transaction_id: &str,
@@ -192,6 +233,10 @@ impl AppStoreClient {
     /// 订阅状态（verify / restore 端点的核心调用）。
     /// 返回原始 `SubscriptionStatus`——两段内层 JWS 由调用方按需验签解码，
     /// 因为不同 notification 只关心其中一段。
+    ///
+    /// # Errors
+    ///
+    /// HTTP、Apple API 或 JSON 解码失败时返回错误。
     pub async fn subscription_status(
         &self,
         original_transaction_id: &str,
@@ -207,6 +252,10 @@ impl AppStoreClient {
     /// 交易历史全量拉取（自动翻页直到 `hasMore = false`）。
     /// 注意：Apple 对 history 有速率限制，页与页之间不额外 sleep——
     /// 429 会以 [`ClientError::Transient`] 冒出，由上层重试策略统一处理。
+    ///
+    /// # Errors
+    ///
+    /// 任一分页请求失败，或内层 JWS 验签失败时返回错误。
     pub async fn transaction_history(
         &self,
         original_transaction_id: &str,
