@@ -47,13 +47,15 @@ pub struct PyResParserMeta {
 }
 
 impl PyResParserClient {
-    pub fn new(base_url: String) -> Self {
+    pub fn new(base_url: String) -> Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10)) // 10秒超时
             .build()
-            .expect("Failed to create HTTP client");
+            .map_err(|e| {
+                AppError::InternalServerError(format!("Failed to create HTTP client: {e}"))
+            })?;
 
-        Self { client, base_url }
+        Ok(Self { client, base_url })
     }
 
     /// 解析简历（文件上传）

@@ -60,7 +60,8 @@ pub async fn analyze_ats(
     let deepseek = DeepSeekClient::new(
         state.config.deepseek_url.clone(),
         state.config.deepseek_model.clone(),
-    );
+    )
+    .map_err(|e| AppError::InternalServerError(format!("Failed to create HTTP client: {e}")))?;
 
     let optimizer = ATSOptimizer::new(deepseek);
 
@@ -89,7 +90,8 @@ pub async fn optimize_resume(
     let deepseek = DeepSeekClient::new(
         state.config.deepseek_url.clone(),
         state.config.deepseek_model.clone(),
-    );
+    )
+    .map_err(|e| AppError::InternalServerError(format!("Failed to create HTTP client: {e}")))?;
 
     let optimizer = ResumeOptimizer::new(deepseek);
 

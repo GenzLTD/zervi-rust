@@ -63,7 +63,7 @@ impl DeepSeekClient {
     ///
     /// 保留这个两参签名，是为了让 `optimize_handler` / `batch_upload_handler`
     /// 这些**直接读 env 自己造 client** 的旧调用点不必一起改，也能拿到新默认值。
-    pub fn new(base_url: String, model: String) -> Self {
+    pub fn new(base_url: String, model: String) -> anyhow::Result<Self> {
         Self::with_params(
             base_url,
             model,
@@ -80,19 +80,19 @@ impl DeepSeekClient {
         timeout_secs: u64,
         temperature: f32,
         seed: i64,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         let client = Client::builder()
             .timeout(Duration::from_secs(timeout_secs))
             .build()
-            .expect("Failed to create HTTP client");
+            .map_err(|e| anyhow::anyhow!("Failed to create HTTP client: {e}"))?;
 
-        Self {
+        Ok(Self {
             client,
             base_url,
             model,
             temperature,
             seed,
-        }
+        })
     }
 
     /// 本 client 的采样参数，供直接构造 `OllamaRequest` 的调用点复用

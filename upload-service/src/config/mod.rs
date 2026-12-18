@@ -90,14 +90,14 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn from_env() -> Self {
+    pub fn from_env() -> anyhow::Result<Self> {
         dotenv::dotenv().ok();
 
-        Self {
+        Ok(Self {
             port: env::var("PORT")
                 .unwrap_or_else(|_| "3007".to_string())
                 .parse()
-                .expect("PORT must be a number"),
+                .map_err(|e| anyhow::anyhow!("PORT must be a number: {e}"))?,
             database_url: env::var("DATABASE_URL").unwrap_or_else(|_| {
                 "mysql://root:adirp_password@127.0.0.1:3307/adirp_upload".to_string()
             }),
@@ -108,14 +108,14 @@ impl Config {
             jwt_expiration: env::var("JWT_EXPIRATION")
                 .unwrap_or_else(|_| "86400".to_string())
                 .parse()
-                .expect("JWT_EXPIRATION must be a number"),
+                .map_err(|e| anyhow::anyhow!("JWT_EXPIRATION must be a number: {e}"))?,
             upload_dir: env::var("UPLOAD_DIR").unwrap_or_else(|_| "./uploads".to_string()),
             base_url: env::var("BASE_URL")
                 .unwrap_or_else(|_| "http://localhost:3007/files".to_string()),
             max_file_size: env::var("MAX_FILE_SIZE")
                 .unwrap_or_else(|_| "104857600".to_string()) // 100MB
                 .parse()
-                .expect("MAX_FILE_SIZE must be a number"),
+                .map_err(|e| anyhow::anyhow!("MAX_FILE_SIZE must be a number: {e}"))?,
             // 智能路由：多引擎配置
             pyresparser_url: env::var("PYRESPARSER_URL")
                 .unwrap_or_else(|_| "http://localhost:5001".to_string()),
@@ -160,24 +160,24 @@ impl Config {
             db_min_connections: env::var("DB_MIN_CONNECTIONS")
                 .unwrap_or_else(|_| "5".to_string())
                 .parse()
-                .expect("DB_MIN_CONNECTIONS must be a number"),
+                .map_err(|e| anyhow::anyhow!("DB_MIN_CONNECTIONS must be a number: {e}"))?,
             db_max_connections: env::var("DB_MAX_CONNECTIONS")
                 .unwrap_or_else(|_| "30".to_string()) // ✅ 批量处理增加到30
                 .parse()
-                .expect("DB_MAX_CONNECTIONS must be a number"),
+                .map_err(|e| anyhow::anyhow!("DB_MAX_CONNECTIONS must be a number: {e}"))?,
             max_concurrent_uploads: env::var("MAX_CONCURRENT_UPLOADS")
                 .unwrap_or_else(|_| "10".to_string()) // ✅ 最多10个并发任务
                 .parse()
-                .expect("MAX_CONCURRENT_UPLOADS must be a number"),
+                .map_err(|e| anyhow::anyhow!("MAX_CONCURRENT_UPLOADS must be a number: {e}"))?,
             max_batch_size: env::var("MAX_BATCH_SIZE")
                 .unwrap_or_else(|_| "20".to_string()) // ✅ 一次最多20份
                 .parse()
-                .expect("MAX_BATCH_SIZE must be a number"),
+                .map_err(|e| anyhow::anyhow!("MAX_BATCH_SIZE must be a number: {e}"))?,
             // LLM HTTP 超时：默认 900s（两跳冷态的余量；300s 已实测不够）
             llm_http_timeout_secs: env::var("LLM_HTTP_TIMEOUT_SECS")
                 .unwrap_or_else(|_| "900".to_string())
                 .parse()
-                .expect("LLM_HTTP_TIMEOUT_SECS must be a number"),
+                .map_err(|e| anyhow::anyhow!("LLM_HTTP_TIMEOUT_SECS must be a number: {e}"))?,
             // 默认 temperature=0 / seed=42：先可复现，再谈优化。
             llm_temperature: env::var("LLM_TEMPERATURE")
                 .ok()
@@ -239,6 +239,6 @@ impl Config {
                 .and_then(|s| s.parse::<usize>().ok())
                 .filter(|n| *n >= 40 && *n <= 2000)
                 .unwrap_or(crate::services::memory_prompt::DEFAULT_HIT_CHARS),
-        }
+        })
     }
 }

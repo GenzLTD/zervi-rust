@@ -35,7 +35,7 @@ pub struct MinerUData {
 }
 
 impl MinerUClient {
-    pub fn new(base_url: Option<String>) -> Self {
+    pub fn new(base_url: Option<String>) -> Result<Self> {
         let (url, enabled) = match base_url {
             Some(u) => (u, true),
             None => ("http://localhost:8080".to_string(), false),
@@ -44,13 +44,15 @@ impl MinerUClient {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(30)) // MinerU可能需要更长时间
             .build()
-            .expect("Failed to create HTTP client");
+            .map_err(|e| {
+                AppError::InternalServerError(format!("Failed to create HTTP client: {e}"))
+            })?;
 
-        Self {
+        Ok(Self {
             client,
             base_url: url,
             enabled,
-        }
+        })
     }
 
     #[allow(dead_code)]
