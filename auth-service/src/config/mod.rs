@@ -12,6 +12,11 @@ pub struct Config {
 }
 
 impl Config {
+    /// 从环境变量加载认证服务配置。
+    ///
+    /// # Errors
+    ///
+    /// 默认值无法写入，或最终配置无法反序列化时返回 [`ConfigError`]。
     pub fn load() -> Result<Self, ConfigError> {
         // 加载.env文件
         dotenvy::dotenv().ok();

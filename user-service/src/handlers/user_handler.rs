@@ -13,6 +13,10 @@ use crate::{
 };
 
 /// 获取用户资料
+///
+/// # Errors
+///
+/// 资料查询或按 sub 建档失败时返回对应服务错误。
 pub async fn get_profile(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>, // JWT中间件会注入
@@ -30,6 +34,10 @@ pub async fn get_profile(
 }
 
 /// 更新用户资料
+///
+/// # Errors
+///
+/// 请求校验失败时返回校验错误；用户不存在或更新失败时返回对应服务错误。
 pub async fn update_profile(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -46,6 +54,10 @@ pub async fn update_profile(
 }
 
 /// 上传头像
+///
+/// # Errors
+///
+/// 用户不存在或更新头像失败时返回对应服务错误。
 pub async fn upload_avatar(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -58,6 +70,10 @@ pub async fn upload_avatar(
 }
 
 /// 修改密码
+///
+/// # Errors
+///
+/// 请求校验失败时返回校验错误；用户不存在、原密码错误或更新失败时返回对应服务错误。
 pub async fn change_password(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

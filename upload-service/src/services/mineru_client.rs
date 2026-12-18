@@ -35,6 +35,11 @@ pub struct MineruData {
 }
 
 impl MineruClient {
+    /// 创建 MinerU HTTP 客户端。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败时返回内部错误。
     pub fn new(base_url: Option<String>) -> Result<Self> {
         let (url, enabled) = match base_url {
             Some(u) => (u, true),
@@ -61,6 +66,10 @@ impl MineruClient {
     }
 
     /// 解析文档
+    ///
+    /// # Errors
+    ///
+    /// MinerU 未启用、请求失败或响应无法解析时返回内部错误。
     #[allow(dead_code)]
     pub async fn parse_document(
         &self,
@@ -102,6 +111,10 @@ impl MineruClient {
     }
 
     /// 健康检查
+    ///
+    /// # Errors
+    ///
+    /// 当前实现把请求失败映射为 `Ok(false)`，不返回 `Err`。
     #[allow(dead_code)]
     pub async fn health_check(&self) -> Result<bool> {
         if !self.enabled {

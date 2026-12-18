@@ -116,6 +116,10 @@ impl JdParser {
     }
 
     /// 解析JD文档
+    ///
+    /// # Errors
+    ///
+    /// 字段提取用正则无法编译时返回错误。
     pub fn parse(&self, text: &str) -> Result<JobDescription, anyhow::Error> {
         tracing::info!("📋 开始解析JD文档，文本长度: {}", text.len());
 

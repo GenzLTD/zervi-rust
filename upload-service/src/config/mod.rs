@@ -90,6 +90,11 @@ pub struct Config {
 }
 
 impl Config {
+    /// 从环境变量加载上传服务配置。
+    ///
+    /// # Errors
+    ///
+    /// `PORT`、`JWT_EXPIRATION`、`MAX_FILE_SIZE`、连接池大小、批量上限或 LLM 超时无法解析为数字时返回错误。
     pub fn from_env() -> anyhow::Result<Self> {
         dotenv::dotenv().ok();
 

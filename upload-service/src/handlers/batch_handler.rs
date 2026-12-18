@@ -13,6 +13,10 @@ use crate::{
 };
 
 /// 批量上传并解析
+///
+/// # Errors
+///
+/// multipart 无法解析、缺少文件名、读取失败或未找到上传文件时返回请求错误；批量处理失败时返回对应服务错误。
 pub async fn batch_upload_and_parse(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -72,6 +76,10 @@ pub async fn batch_upload_and_parse(
 }
 
 /// 获取解析结果
+///
+/// # Errors
+///
+/// 文件或解析结果不存在时返回未找到；无权访问时返回禁止。
 pub async fn get_parsed_result(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -82,6 +90,10 @@ pub async fn get_parsed_result(
 }
 
 /// 获取提取的简历信息
+///
+/// # Errors
+///
+/// 文件或简历信息不存在时返回未找到；无权访问时返回禁止。
 pub async fn get_resume_info(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

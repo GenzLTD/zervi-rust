@@ -139,6 +139,10 @@ fn disabled() -> Response {
 }
 
 /// 本地 HS256 token 的 `sub`，与 `users.id` 相同。
+///
+/// # Errors
+///
+/// `JWT_SECRET` 未配置时返回 500；缺少或无效的本地 HS256 bearer 时返回 401。
 pub(crate) fn bearer_sub(headers: &HeaderMap) -> Result<String, Box<Response>> {
     let Some(secret) = jwt_secret() else {
         return Err(Box::new(err(
@@ -232,6 +236,11 @@ fn mint_token(user: &UserInfo) -> Result<String, Box<Response>> {
     })
 }
 
+/// 取出 Postgres 连接池。
+///
+/// # Errors
+///
+/// `DATABASE_URL` 未配置、连接池为空时返回 503。
 pub(crate) fn db_or_503(state: &AppState) -> Result<PgPool, Box<Response>> {
     state.db.clone().ok_or_else(|| {
         Box::new(err(

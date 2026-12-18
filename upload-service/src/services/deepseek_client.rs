@@ -63,6 +63,10 @@ impl DeepSeekClient {
     ///
     /// 保留这个两参签名，是为了让 `optimize_handler` / `batch_upload_handler`
     /// 这些**直接读 env 自己造 client** 的旧调用点不必一起改，也能拿到新默认值。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败时返回错误。
     pub fn new(base_url: String, model: String) -> anyhow::Result<Self> {
         Self::with_params(
             base_url,
@@ -74,6 +78,10 @@ impl DeepSeekClient {
     }
 
     /// 全参数构造：主流程走这条，便于把 `Config` 里的值打日志对账。
+    ///
+    /// # Errors
+    ///
+    /// HTTP 客户端构建失败时返回错误。
     pub fn with_params(
         base_url: String,
         model: String,
@@ -108,6 +116,10 @@ impl DeepSeekClient {
     ///
     /// 与 `extract_resume_info_with_memory(text, None)` 完全等价，保留这个
     /// 两参签名是为了让 batch 与优化链路不受注入开关影响。
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或简历 JSON 无法解析时返回错误。
     pub async fn extract_resume_info(
         &self,
         document_text: &str,
@@ -120,6 +132,10 @@ impl DeepSeekClient {
     ///
     /// `memory_block` 由 `services::memory_prompt::render_block` 产出（已脱敏、
     /// 已限长、自带隔离禁令）。传 `None` 时 prompt 与「没有记忆层」逐字节一致。
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或简历 JSON 无法解析时返回错误。
     pub async fn extract_resume_info_with_memory(
         &self,
         document_text: &str,
@@ -170,6 +186,10 @@ impl DeepSeekClient {
     }
 
     /// 提取诗人档案信息
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或诗人档案 JSON 无法解析时返回错误。
     pub async fn extract_poetry_profile(
         &self,
         document_text: &str,
@@ -217,6 +237,10 @@ impl DeepSeekClient {
     }
 
     /// 质量评分
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或评分 JSON 无法解析时返回错误。
     pub async fn score_quality(
         &self,
         extracted_info: &ExtractedResumeInfo,

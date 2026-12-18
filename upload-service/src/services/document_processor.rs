@@ -46,6 +46,10 @@ unsafe impl Sync for DocumentProcessor {}
 
 impl DocumentProcessor {
     /// 使用远程 DeepSeek API 创建 DocumentProcessor
+    ///
+    /// # Errors
+    ///
+    /// 创建 pyresparser 或 MinerU HTTP 客户端失败时返回错误。
     pub fn new(
         deepseek: DeepSeekClient,
         pyresparser_url: String,
@@ -68,6 +72,10 @@ impl DocumentProcessor {
 
     /// 使用本地 LLM 创建 DocumentProcessor
     /// （进程内 GGUF 仅在 `--features local-llm` 时可用）
+    ///
+    /// # Errors
+    ///
+    /// 创建 pyresparser 或 MinerU HTTP 客户端失败时返回错误。
     #[cfg(feature = "local-llm")]
     pub fn new_with_local_llm(
         local_llm: LocalLlmClient,
@@ -145,6 +153,10 @@ impl DocumentProcessor {
     /// 分支会用到它；传 `None` 时产出的 prompt 与「没有记忆层」逐字节一致。
     /// 记忆的 recall / 预算 / 渲染都在 handler 层决定，processor 只负责拼装，
     /// 这样这里不需要拿到 `Config`。
+    ///
+    /// # Errors
+    ///
+    /// 临时文件写入失败、文档解析失败、LLM 提取或评分失败，或 JD 规则解析失败时返回错误。
     pub async fn process_document(
         &self,
         file_data: Bytes,

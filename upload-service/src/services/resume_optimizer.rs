@@ -16,6 +16,10 @@ impl ResumeOptimizer {
     }
 
     /// 智能优化简历
+    ///
+    /// # Errors
+    ///
+    /// DeepSeek 请求失败、响应无法读取，或优化结果 JSON 无法解析时返回错误。
     pub async fn optimize_resume(
         &self,
         original: &ExtractedResumeInfo,

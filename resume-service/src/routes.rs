@@ -1163,6 +1163,10 @@ async fn update_resume(
 /// 正文与授权面共用同一条写回路径：只改 metadata（+ 可选 title/file_size），
 /// 其余列按原值回写，避免两处各写一套 ActiveModel 后漂移。
 /// `pub(crate)`：后台清扫走同一条写回，保证 `updated_at` 语义与端点一致。
+///
+/// # Errors
+///
+/// 文档写回数据库失败时返回 500 响应。
 pub(crate) async fn persist_document(
     state: &AppState,
     row: documents::Model,
