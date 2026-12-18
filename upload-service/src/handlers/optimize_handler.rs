@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::{
     services::{
-        ats_optimizer::ATSOptimizer,
+        ats_optimizer::AtsOptimizer,
         deepseek_client::{DeepSeekClient, ExtractedResumeInfo},
         document_generator::DocumentGenerator,
         resume_optimizer::{OptimizationConfig, ResumeOptimizer},
@@ -23,7 +23,7 @@ use crate::{
 
 /// ATS分析请求
 #[derive(Debug, Deserialize)]
-pub struct ATSAnalysisRequest {
+pub struct AtsAnalysisRequest {
     pub resume_text: String,
     pub job_description: Option<String>,
 }
@@ -50,7 +50,7 @@ pub struct GenerateWordRequest {
 pub async fn analyze_ats(
     State(state): State<AppState>,
     Extension(_claims): Extension<Claims>,
-    Json(req): Json<ATSAnalysisRequest>,
+    Json(req): Json<AtsAnalysisRequest>,
 ) -> Result<ApiResponse<serde_json::Value>> {
     tracing::info!("📊 收到ATS分析请求");
 
@@ -63,7 +63,7 @@ pub async fn analyze_ats(
     )
     .map_err(|e| AppError::InternalServerError(format!("Failed to create HTTP client: {e}")))?;
 
-    let optimizer = ATSOptimizer::new(deepseek);
+    let optimizer = AtsOptimizer::new(deepseek);
 
     let analysis = optimizer
         .analyze_ats_compatibility(&req.resume_text, req.job_description.as_deref())
@@ -96,7 +96,7 @@ pub async fn optimize_resume(
     let optimizer = ResumeOptimizer::new(deepseek);
 
     // 构造ATS分析结果
-    let ats_analysis = crate::services::ats_optimizer::ATSAnalysis {
+    let ats_analysis = crate::services::ats_optimizer::AtsAnalysis {
         ats_score: req.ats_score,
         keyword_density: 0,
         structure_score: 0,
@@ -136,7 +136,7 @@ pub async fn generate_optimized_word(
         serde_json::from_value(req.optimized_resume)
             .map_err(|e| AppError::BadRequest(format!("优化数据格式错误: {}", e)))?;
 
-    let ats_analysis: super::super::services::ats_optimizer::ATSAnalysis =
+    let ats_analysis: super::super::services::ats_optimizer::AtsAnalysis =
         serde_json::from_value(req.ats_analysis)
             .map_err(|e| AppError::BadRequest(format!("ATS数据格式错误: {}", e)))?;
 
@@ -178,7 +178,7 @@ pub async fn generate_ats_report_word(
     tracing::info!("📊 收到生成ATS报告请求");
 
     // 反序列化
-    let ats_analysis: super::super::services::ats_optimizer::ATSAnalysis =
+    let ats_analysis: super::super::services::ats_optimizer::AtsAnalysis =
         serde_json::from_value(req.clone())
             .map_err(|e| AppError::BadRequest(format!("ATS数据格式错误: {}", e)))?;
 
