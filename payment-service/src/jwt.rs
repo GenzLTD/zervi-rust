@@ -227,7 +227,7 @@ mod tests {
         let mut parts = token.split('.');
         let h = parts.next().unwrap();
         let p = parts.next().unwrap();
-        assert_eq!(parts.next().is_some(), true, "signature segment present");
+        assert!(parts.next().is_some(), "signature segment present");
         assert_eq!(parts.next(), None, "exactly 3 segments");
         let h: Value = serde_json::from_slice(&B64_URL.decode(h).unwrap()).unwrap();
         let p: Value = serde_json::from_slice(&B64_URL.decode(p).unwrap()).unwrap();

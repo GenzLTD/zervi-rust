@@ -65,7 +65,7 @@ use sea_orm::{
     sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
     Set,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::client::{AppStoreClient, Environment};
@@ -388,8 +388,7 @@ async fn activate_for_user(
 
     let expires_at = tx
         .expires_date
-        .map(|ms| DateTime::from_timestamp_millis(ms).map(|d| d.to_rfc3339()))
-        .flatten()
+        .and_then(|ms| DateTime::from_timestamp_millis(ms).map(|d| d.to_rfc3339()))
         .unwrap_or_default();
     Json(json!({
         "tier": tier,
@@ -426,7 +425,7 @@ async fn apply_transition(
 
         SubscriptionAction::UpdateRenewal { auto_renew } => {
             // 只更新已存在的行（行都没有时无需动作）。
-            if let Some(_) = existing {
+            if existing.is_some() {
                 iap_subscriptions::Entity::update_many()
                     .col_expr(
                         iap_subscriptions::Column::AutoRenewStatus,

@@ -125,7 +125,8 @@ pub fn prepare(
     (lines, ids)
 }
 
-/// 只要行、不要 id 的便捷包装（单测与旧调用点用）。
+/// 只要行、不要 id 的便捷包装（单测用）。
+#[cfg(test)]
 pub fn prepare_lines(hits: &[MemoryHit], max_hits: usize, max_chars: usize) -> Vec<String> {
     prepare(hits, max_hits, max_chars).0
 }

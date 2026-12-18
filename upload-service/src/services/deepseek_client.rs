@@ -146,7 +146,7 @@ impl DeepSeekClient {
 
         let response = self
             .client
-            .post(&format!("{}/api/generate", self.base_url))
+            .post(format!("{}/api/generate", self.base_url))
             .json(&request)
             .send()
             .await?;
@@ -191,7 +191,7 @@ impl DeepSeekClient {
 
         let response = self
             .client
-            .post(&format!("{}/api/generate", self.base_url))
+            .post(format!("{}/api/generate", self.base_url))
             .json(&request)
             .send()
             .await?;
@@ -236,7 +236,7 @@ impl DeepSeekClient {
 
         let response = self
             .client
-            .post(&format!("{}/api/generate", self.base_url))
+            .post(format!("{}/api/generate", self.base_url))
             .json(&request)
             .send()
             .await?;
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn sampling_env_defaults() {
         // 不依赖进程环境（测试并行会互相污染），只验证「非法值回退默认」的语义
-        assert!(DeepSeekClient::DEFAULT_TEMPERATURE == 0.0);
+        assert_eq!(DeepSeekClient::DEFAULT_TEMPERATURE, 0.0);
         assert_eq!(DeepSeekClient::DEFAULT_SEED, 42);
     }
 }

@@ -402,8 +402,6 @@ impl DocumentProcessor {
         // 5. 传统分类（向后兼容）
         let category = if has_resume_info {
             Self::classify_document(&extracted_info, &parsed.text)
-        } else if has_poetry_profile {
-            DocumentCategory::Other // 诗人档案归类为Other，但会单独存储
         } else {
             DocumentCategory::Other
         };
@@ -425,7 +423,7 @@ impl DocumentProcessor {
             // 基于诗人档案的完整性计算质量置信度
             poetry_profile
                 .as_ref()
-                .map(|p| Self::estimate_poetry_confidence(p))
+                .map(Self::estimate_poetry_confidence)
                 .unwrap_or(0.0)
         } else {
             0.0
@@ -437,7 +435,7 @@ impl DocumentProcessor {
         };
         let ocr_confidence =
             final_ocr_text_length.map(|len| Self::estimate_ocr_confidence(len.max(0) as usize));
-        let jd_confidence = jd_info.as_ref().map(|jd| Self::estimate_jd_confidence(jd));
+        let jd_confidence = jd_info.as_ref().map(Self::estimate_jd_confidence);
 
         let total_duration = start.elapsed();
         tracing::info!(
@@ -666,9 +664,7 @@ impl DocumentProcessor {
         } else {
             let ratio: f64 = score / total;
             // 结合DeepSeek返回的置信度
-            let combined =
-                (ratio * 0.6 + profile.extraction_confidence * 0.4).clamp(0.0_f64, 1.0_f64);
-            combined
+            (ratio * 0.6 + profile.extraction_confidence * 0.4).clamp(0.0_f64, 1.0_f64)
         }
     }
 }
