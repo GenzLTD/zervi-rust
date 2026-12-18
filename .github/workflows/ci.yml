@@ -22,9 +22,11 @@
 # 门禁：
 #   - `cargo fmt --all --check`
 #   - `cargo clippy -- -D warnings`：上述客户端相关 crate 已清干净。
+#   - `cargo audit`：扫描 Cargo.lock 中的已知漏洞。当前为报告性（continue-on-error），
+#     存量高版本依赖（sqlx 0.7 / reqwest 0.11 / zip 0.6 / calamine 0.24 等）需专项升级后再转阻断。
 # upload-service 默认不开 local-llm，避免 CI 依赖 libclang。
-# upload-service 的 test_route_image 仍是既有失败（默认路由关掉了 MinerU / DeepSeekOCR），
-# 本轮不把它升为 CI 门禁。
+# upload-service 的 test_route_image 已改为在测试里打开 MinerU / DeepSeekOCR；
+# 默认产品路由未改。upload-service 测试尚未升为 CI 门禁。
 name: CI
 
 on:
@@ -232,4 +234,24 @@ jobs:
         run: cargo clippy -p jobfirst-slice-service --locked --all-targets -- -D warnings
       - name: cargo test -p jobfirst-slice-service --locked
         run: cargo test -p jobfirst-slice-service --locked
+
+  cargo-audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+
+      - name: cargo audit
+        # 报告性门禁：存量依赖需跨主版本升级（另有专项），此处只暴露不阻断合并。
+        continue-on-error: true
+        run: cargo audit
 

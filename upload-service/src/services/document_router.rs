@@ -291,7 +291,11 @@ mod tests {
 
     #[test]
     fn test_route_image() {
-        let router = DocumentRouter::new();
+        // DocumentRouter::new() leaves MinerU and DeepSeekOCR off (optional engines).
+        // Enable them here so the image path under test can select those engines.
+        let mut router = DocumentRouter::new();
+        router.enable_mineru = true;
+        router.enable_deepseek_ocr = true;
         let features = DocumentFeatures {
             is_image: true,
             is_scanned: false,
