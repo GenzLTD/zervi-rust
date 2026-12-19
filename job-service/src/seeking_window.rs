@@ -31,6 +31,8 @@ pub struct Window {
     pub name: String,
     /// None 表示个人求职期，不按企业收窄。Some 表示只保留这些企业名。
     pub companies: Option<HashSet<String>>,
+    /// 场次登记企业 id 集合（与 companies 同时填充）；岗位带 companyId/company_id 时按 id 精确过滤。
+    pub company_ids: Option<HashSet<String>>,
 }
 
 fn now_stamp() -> String {
@@ -105,12 +107,43 @@ pub fn window_is_open(status: &str, starts_at: &str, ends_at: &str, now: &str) -
     true
 }
 
-pub fn jobs_in_window(window: &Window, jobs: Vec<Value>) -> Vec<Value> {
+/// 场次是否已经结束。`ends_at` 为空视为不结束；日期按当天 23:59:59 计。
+pub fn event_ended(ends_at: &str, now: &str) -> bool {
+    match (bound_instant(ends_at, true), bound_instant(now, false)) {
+        (Some(end), Some(now)) => now > end,
+        _ => false,
+    }
+}
+
+/// 岗位是否属于窗口。个人求职期一律通过；场次窗口里岗位带企业 id 时按 id 判定，
+/// 否则回退到企业名精确匹配（老数据没有 id）。
+pub fn job_in_window(window: &Window, job: &Value) -> bool {
     let Some(companies) = window.companies.as_ref() else {
-        return jobs;
+        return true;
     };
+    for key in ["companyId", "company_id"] {
+        if let Some(id) = job
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            return window
+                .company_ids
+                .as_ref()
+                .is_some_and(|ids| ids.contains(id));
+        }
+    }
+    let name = job_company_name(job);
+    !name.is_empty() && companies.contains(&name)
+}
+
+pub fn jobs_in_window(window: &Window, jobs: Vec<Value>) -> Vec<Value> {
+    if window.companies.is_none() {
+        return jobs;
+    }
     jobs.into_iter()
-        .filter(|job| companies.contains(job_company_name(job).trim()))
+        .filter(|job| job_in_window(window, job))
         .collect()
 }
 
@@ -176,21 +209,30 @@ async fn load_event(state: &AppState, event_id: &str) -> Result<Option<EventRow>
     }))
 }
 
-async fn event_company_names(state: &AppState, event_id: &str) -> Result<HashSet<String>, String> {
+async fn event_companies(
+    state: &AppState,
+    event_id: &str,
+) -> Result<(HashSet<String>, HashSet<String>), String> {
     let rows = query_all(
         state,
-        "SELECT c.name FROM jobfair_event_companies ec
+        "SELECT c.id, c.name FROM jobfair_event_companies ec
          JOIN companies c ON c.id = ec.company_id
          WHERE ec.event_id = $1",
         vec![event_id.to_string().into()],
     )
     .await
     .map_err(|e| e.to_string())?;
-    Ok(rows
+    let names = rows
         .iter()
         .map(|r| text(r, "name").trim().to_string())
         .filter(|name| !name.is_empty())
-        .collect())
+        .collect();
+    let ids = rows
+        .iter()
+        .map(|r| text(r, "id").trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    Ok((names, ids))
 }
 
 /// 进入一场之前：场次存在、当前开放、本人是本场求职者。
@@ -236,6 +278,7 @@ async fn check_event(
         event_id: Some(event.id),
         name: event.name,
         companies: None,
+        company_ids: None,
     })
 }
 
@@ -278,6 +321,7 @@ fn personal_window() -> Window {
         event_id: None,
         name: "个人求职期".into(),
         companies: None,
+        company_ids: None,
     }
 }
 
@@ -293,11 +337,11 @@ pub async fn require_window(state: &AppState, user_id: &str) -> Result<Window, B
     };
     // 兼容期无会话记录时不会绑场次；有 event_id 的行必须仍是有效窗口。
     let mut window = check_event(state, user_id, &event_id).await?;
-    window.companies = Some(
-        event_company_names(state, &event_id)
-            .await
-            .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?,
-    );
+    let (names, ids) = event_companies(state, &event_id)
+        .await
+        .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?;
+    window.companies = Some(names);
+    window.company_ids = Some(ids);
     Ok(window)
 }
 
@@ -398,6 +442,7 @@ pub async fn start_seeking(
             event_id: None,
             name: "个人求职期".into(),
             companies: None,
+            company_ids: None,
         }
     } else {
         match check_event(&state, &principal.user_id, &event_id).await {
@@ -513,19 +558,6 @@ pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -
     .into_response()
 }
 
-async fn company_count(state: &AppState, event_id: &str) -> i64 {
-    query_one(
-        state,
-        "SELECT COUNT(*)::bigint AS n FROM jobfair_event_companies WHERE event_id = $1",
-        vec![event_id.to_string().into()],
-    )
-    .await
-    .ok()
-    .flatten()
-    .and_then(|row| row.try_get::<i64>("", "n").ok())
-    .unwrap_or(0)
-}
-
 fn event_json(event: &EventRow, role: &str, company_count: i64) -> Value {
     json!({
         "id": event.id,
@@ -544,14 +576,22 @@ pub async fn list_events(State(state): State<AppState>, headers: HeaderMap) -> R
         Err(r) => return *r,
     };
     let sql = if is_admin(&principal) {
-        "SELECT e.id, e.name, e.status, e.starts_at, e.ends_at, m.role AS role
+        "SELECT e.id, e.name, e.status, e.starts_at, e.ends_at, m.role AS role,
+                COALESCE(c.n, 0)::bigint AS company_count
          FROM jobfair_events e
          LEFT JOIN jobfair_event_members m ON m.event_id = e.id AND m.user_id = $1
+         LEFT JOIN (
+             SELECT event_id, COUNT(*) AS n FROM jobfair_event_companies GROUP BY event_id
+         ) c ON c.event_id = e.id
          ORDER BY e.created_at DESC"
     } else {
-        "SELECT e.id, e.name, e.status, e.starts_at, e.ends_at, m.role AS role
+        "SELECT e.id, e.name, e.status, e.starts_at, e.ends_at, m.role AS role,
+                COALESCE(c.n, 0)::bigint AS company_count
          FROM jobfair_events e
          JOIN jobfair_event_members m ON m.event_id = e.id
+         LEFT JOIN (
+             SELECT event_id, COUNT(*) AS n FROM jobfair_event_companies GROUP BY event_id
+         ) c ON c.event_id = e.id
          WHERE m.user_id = $1
          ORDER BY e.created_at DESC"
     };
@@ -568,7 +608,7 @@ pub async fn list_events(State(state): State<AppState>, headers: HeaderMap) -> R
             starts_at: text(&row, "starts_at"),
             ends_at: text(&row, "ends_at"),
         };
-        let count = company_count(&state, &event.id).await;
+        let count = row.try_get::<i64>("", "company_count").unwrap_or(0);
         events.push(event_json(&event, &text(&row, "role"), count));
     }
     let total = events.len();
@@ -730,11 +770,11 @@ async fn set_event_status(
         Ok(p) => p,
         Err(r) => return *r,
     };
-    match load_event(state, event_id).await {
-        Ok(Some(_)) => {}
+    let event = match load_event(state, event_id).await {
+        Ok(Some(event)) => event,
         Ok(None) => return fail(StatusCode::NOT_FOUND, "not_found", "招聘会不存在"),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
-    }
+    };
     match can_manage(state, &principal, event_id).await {
         Ok(true) => {}
         Ok(false) => {
@@ -745,6 +785,13 @@ async fn set_event_status(
             )
         }
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
+    }
+    if status == "open" && event_ended(&event.ends_at, &now_stamp()) {
+        return fail(
+            StatusCode::CONFLICT,
+            "event_expired",
+            "这场招聘会已过结束时间，不能重新开放",
+        );
     }
     if let Err(e) = state
         .db
@@ -1003,7 +1050,10 @@ pub async fn attach_session(
 
 #[cfg(test)]
 mod tests {
-    use super::{event_bounds_ordered, jobs_in_window, valid_event_bound, window_is_open, Window};
+    use super::{
+        event_bounds_ordered, event_ended, jobs_in_window, valid_event_bound, window_is_open,
+        Window,
+    };
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -1038,6 +1088,7 @@ mod tests {
             event_id: None,
             name: "个人求职期".into(),
             companies: None,
+            company_ids: None,
         };
         assert!(personal.allows_company_name(""));
         assert!(personal.allows_company_name("任意企业"));
@@ -1049,6 +1100,7 @@ mod tests {
             event_id: Some("fair-1".into()),
             name: "春招".into(),
             companies: Some(companies),
+            company_ids: Some(["c-1".to_string()].into_iter().collect()),
         };
         assert!(event.allows_company_name("深圳市中医院"));
         assert!(!event.allows_company_name("其他医院"));
@@ -1064,6 +1116,7 @@ mod tests {
             event_id: Some("fair-1".into()),
             name: "秋招".into(),
             companies: Some(companies),
+            company_ids: Some(["c-1".to_string()].into_iter().collect()),
         };
         let jobs = vec![
             json!({"id": "1", "company": "深圳市中医院", "title": "护士"}),
@@ -1072,5 +1125,40 @@ mod tests {
         let kept = jobs_in_window(&window, jobs);
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0]["id"], "1");
+    }
+
+    #[test]
+    fn event_window_prefers_company_id_over_name() {
+        let mut companies = HashSet::new();
+        companies.insert("深圳市中医院".into());
+        let window = Window {
+            kind: "event",
+            event_id: Some("fair-1".into()),
+            name: "秋招".into(),
+            companies: Some(companies),
+            company_ids: Some(["c-1".to_string()].into_iter().collect()),
+        };
+        let jobs = vec![
+            // 企业改名但 id 匹配 → 保留
+            json!({"id": "1", "companyId": "c-1", "company": "深圳市中医院（新名）"}),
+            // 别家同名但 id 不匹配 → 拒绝（不能靠企业名混进来）
+            json!({"id": "2", "company_id": "c-9", "company": "深圳市中医院"}),
+            // 老数据无 id → 回退企业名
+            json!({"id": "3", "company": "深圳市中医院"}),
+            json!({"id": "4", "company": "其他医院"}),
+        ];
+        let kept = jobs_in_window(&window, jobs);
+        let ids: Vec<&str> = kept.iter().filter_map(|j| j["id"].as_str()).collect();
+        assert_eq!(ids, vec!["1", "3"]);
+    }
+
+    #[test]
+    fn expired_event_detection_uses_end_of_day_and_stamp() {
+        let now = "2026-12-18T15:00:00+0800";
+        assert!(event_ended("2026-12-17", now));
+        assert!(event_ended("2026-12-18T14:00:00+0800", now));
+        assert!(!event_ended("2026-12-18", now));
+        assert!(!event_ended("2026-12-18T15:00:00+0800", now));
+        assert!(!event_ended("", now));
     }
 }
