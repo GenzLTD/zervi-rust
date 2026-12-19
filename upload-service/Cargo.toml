@@ -47,16 +47,14 @@ bytes = "1.5"
 infer = "0.15"
 
 # PDF解析
-pdf-extract = "0.7"
-lopdf = "0.32"
+lopdf = "0.48"
 
-# DOCX解析
-docx-rs = "0.4"
-zip = "0.6"
-quick-xml = "0.31"
+# DOCX/压缩包解析
+zip = "9"
+quick-xml = "0.42"
 
 # Excel解析
-calamine = "0.24"
+calamine = "0.40"
 
 # HTML解析
 scraper = "0.17"
