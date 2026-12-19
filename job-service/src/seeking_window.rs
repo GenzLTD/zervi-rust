@@ -12,7 +12,7 @@ use axum::{
     Json,
 };
 use common::looma::{fail, require_consent, resolve_principal, AppState, AuthMode, Principal};
-use sea_orm::ConnectionTrait;
+use sea_orm::{ConnectionTrait, TransactionTrait};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -46,6 +46,45 @@ fn stamp_for<'a>(bound: &str, now: &'a str) -> &'a str {
         now.get(..10).unwrap_or(now)
     } else {
         now
+    }
+}
+
+/// 起止时间只接受空值、`YYYY-MM-DD`，或 `YYYY-MM-DDTHH:MM:SS±HHMM`。
+pub fn valid_event_bound(raw: &str) -> bool {
+    if raw.is_empty() {
+        return true;
+    }
+    if raw.len() == 10 {
+        return chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d").is_ok();
+    }
+    // 与 now_stamp 同一长度：`+0800`，拒绝 `Z` 和 `+08:00`，避免字典序比较误判。
+    raw.len() == 24 && chrono::DateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%z").is_ok()
+}
+
+fn bound_instant(raw: &str, end_of_day: bool) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    if raw.is_empty() {
+        return None;
+    }
+    let tz = chrono::FixedOffset::east_opt(8 * 3600)?;
+    if raw.len() == 10 {
+        let date = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
+        let time = if end_of_day {
+            chrono::NaiveTime::from_hms_opt(23, 59, 59)?
+        } else {
+            chrono::NaiveTime::from_hms_opt(0, 0, 0)?
+        };
+        return date.and_time(time).and_local_timezone(tz).single();
+    }
+    if raw.len() != 24 {
+        return None;
+    }
+    chrono::DateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%z").ok()
+}
+
+pub fn event_bounds_ordered(starts_at: &str, ends_at: &str) -> bool {
+    match (bound_instant(starts_at, false), bound_instant(ends_at, true)) {
+        (Some(start), Some(end)) => start <= end,
+        _ => true,
     }
 }
 
@@ -397,17 +436,37 @@ pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -
         }))
         .into_response();
     }
-    let event = if let Some(id) = event_id.as_deref() {
-        load_event(&state, id).await.ok().flatten()
-    } else {
-        None
-    };
+    if let Some(id) = event_id.as_deref() {
+        match check_event(&state, &principal.user_id, id).await {
+            Ok(window) => {
+                return Json(json!({
+                    "session": "active",
+                    "active": true,
+                    "window": window.kind,
+                    "event_id": window.event_id,
+                    "event_name": window.name,
+                }))
+                .into_response();
+            }
+            Err(resp) if resp.status().is_server_error() => return resp,
+            Err(_) => {
+                return Json(json!({
+                    "session": "ended",
+                    "active": false,
+                    "window": Value::Null,
+                    "event_id": Value::Null,
+                    "event_name": Value::Null,
+                }))
+                .into_response();
+            }
+        }
+    }
     Json(json!({
         "session": "active",
         "active": true,
-        "window": if event.is_some() { "event" } else { "personal" },
-        "event_id": event.as_ref().map(|e| e.id.clone()),
-        "event_name": event.as_ref().map(|e| e.name.clone()).unwrap_or_else(|| "个人求职期".into()),
+        "window": "personal",
+        "event_id": Value::Null,
+        "event_name": "个人求职期",
     }))
     .into_response()
 }
@@ -493,6 +552,20 @@ pub async fn create_event(
     }
     let starts_at = body_text(&payload, "starts_at");
     let ends_at = body_text(&payload, "ends_at");
+    if !valid_event_bound(&starts_at) || !valid_event_bound(&ends_at) {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "起止时间只接受 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM:SS+0800",
+        );
+    }
+    if !event_bounds_ordered(&starts_at, &ends_at) {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "开始时间不能晚于结束时间",
+        );
+    }
     let event_id = Uuid::new_v4().to_string();
     let member_id = Uuid::new_v4().to_string();
     let starts_value: sea_orm::Value = if starts_at.is_empty() {
@@ -505,8 +578,11 @@ pub async fn create_event(
     } else {
         ends_at.clone().into()
     };
-    if let Err(e) = state
-        .db
+    let txn = match state.db.begin().await {
+        Ok(txn) => txn,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
+    };
+    if let Err(e) = txn
         .execute(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO jobfair_events (id, name, status, starts_at, ends_at)
@@ -522,8 +598,7 @@ pub async fn create_event(
     {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
-    if let Err(e) = state
-        .db
+    if let Err(e) = txn
         .execute(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO jobfair_event_members (id, event_id, user_id, role)
@@ -536,6 +611,9 @@ pub async fn create_event(
         ))
         .await
     {
+        return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
+    }
+    if let Err(e) = txn.commit().await {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
     (
@@ -682,6 +760,17 @@ pub async fn grant_member(
         Ok(false) => return fail(StatusCode::FORBIDDEN, "forbidden", "只有本场主办方可以授予角色"),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
     }
+    match query_one(
+        &state,
+        "SELECT id FROM users WHERE id = $1",
+        vec![target_id.clone().into()],
+    )
+    .await
+    {
+        Ok(Some(_)) => {}
+        Ok(None) => return fail(StatusCode::NOT_FOUND, "not_found", "用户不存在"),
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
+    }
     let member_id = Uuid::new_v4().to_string();
     if let Err(e) = state
         .db
@@ -769,8 +858,13 @@ pub async fn attach_companies(
             }
             Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
         }
-        if let Err(e) = state
-            .db
+    }
+    let txn = match state.db.begin().await {
+        Ok(txn) => txn,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
+    };
+    for company_id in &company_ids {
+        if let Err(e) = txn
             .execute(sea_orm::Statement::from_sql_and_values(
                 sea_orm::DatabaseBackend::Postgres,
                 "INSERT INTO jobfair_event_companies (event_id, company_id)
@@ -782,6 +876,9 @@ pub async fn attach_companies(
         {
             return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
         }
+    }
+    if let Err(e) = txn.commit().await {
+        return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
     Json(json!({ "event_id": event_id, "company_ids": company_ids })).into_response()
 }
@@ -805,34 +902,50 @@ pub async fn attach_session(
         Ok(false) => return fail(StatusCode::FORBIDDEN, "forbidden", "只有本场主办方可以挂靠预约场次"),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
     }
-    match query_one(
+    let current_event = match query_one(
         &state,
-        "SELECT id FROM appointment_sessions WHERE id = $1",
+        "SELECT id, event_id FROM appointment_sessions WHERE id = $1",
         vec![session_id.clone().into()],
     )
     .await
     {
-        Ok(Some(_)) => {}
+        Ok(Some(row)) => text(&row, "event_id").trim().to_string(),
         Ok(None) => return fail(StatusCode::NOT_FOUND, "not_found", "预约场次不存在"),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
+    };
+    if !current_event.is_empty() && current_event != event_id {
+        return fail(
+            StatusCode::CONFLICT,
+            "already_attached",
+            "这场预约已挂靠其他招聘会",
+        );
     }
-    if let Err(e) = state
+    match state
         .db
         .execute(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
-            "UPDATE appointment_sessions SET event_id = $1 WHERE id = $2",
+            "UPDATE appointment_sessions SET event_id = $1
+             WHERE id = $2 AND (event_id IS NULL OR event_id = '' OR event_id = $1)",
             [event_id.clone().into(), session_id.clone().into()],
         ))
         .await
     {
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => {
+            return fail(
+                StatusCode::CONFLICT,
+                "already_attached",
+                "这场预约已挂靠其他招聘会",
+            )
+        }
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
     }
     Json(json!({ "event_id": event_id, "session_id": session_id })).into_response()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{jobs_in_window, window_is_open, Window};
+    use super::{event_bounds_ordered, jobs_in_window, valid_event_bound, window_is_open, Window};
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -844,6 +957,17 @@ mod tests {
         assert!(!window_is_open("closed", "", "", now));
         assert!(!window_is_open("open", "2026-12-19", "", now));
         assert!(!window_is_open("open", "", "2026-12-17", now));
+    }
+
+    #[test]
+    fn event_bounds_accept_only_date_or_shanghai_stamp() {
+        assert!(valid_event_bound(""));
+        assert!(valid_event_bound("2026-12-18"));
+        assert!(valid_event_bound("2026-12-18T15:00:00+0800"));
+        assert!(!valid_event_bound("2026-12-18T15:00:00Z"));
+        assert!(!valid_event_bound("2026-12-18T15:00:00+08:00"));
+        assert!(event_bounds_ordered("2026-12-18", "2026-12-18T18:00:00+0800"));
+        assert!(!event_bounds_ordered("2026-12-19", "2026-12-18"));
     }
 
     #[test]

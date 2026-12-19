@@ -125,3 +125,11 @@ CREATE TABLE IF NOT EXISTS jobfair_event_companies (
     created_at timestamptz DEFAULT now(),
     PRIMARY KEY (event_id, company_id)
 );
+
+-- 存量脏 event_id 先清空，再补 seeking_sessions → jobfair_events 外键。
+UPDATE seeking_sessions SET event_id = NULL
+ WHERE event_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM jobfair_events e WHERE e.id = seeking_sessions.event_id);
+ALTER TABLE seeking_sessions DROP CONSTRAINT IF EXISTS seeking_sessions_event_id_fkey;
+ALTER TABLE seeking_sessions ADD CONSTRAINT seeking_sessions_event_id_fkey
+    FOREIGN KEY (event_id) REFERENCES jobfair_events (id) ON DELETE SET NULL;
