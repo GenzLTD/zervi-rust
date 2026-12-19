@@ -85,12 +85,51 @@ CREATE TABLE IF NOT EXISTS feedback (
 
 -- 求职会话：打开匹配才 active，离开后 ended。静默期即使同意还在也不读简历。
 -- last_seen 用于空闲 TTL（24h 无访问视为自动结束），见 job-service jobfair.rs。
+-- event_id 为空是个人求职期；有值时只匹配该场已登记企业的岗位。
 CREATE TABLE IF NOT EXISTS seeking_sessions (
     user_id    text PRIMARY KEY REFERENCES users (id),
     status     text NOT NULL,
     started_at timestamptz NOT NULL DEFAULT now(),
     ended_at   timestamptz,
-    last_seen  timestamptz NOT NULL DEFAULT now()
+    last_seen  timestamptz NOT NULL DEFAULT now(),
+    event_id   text
 );
 -- 已建过表的本地库补列（幂等）。
 ALTER TABLE seeking_sessions ADD COLUMN IF NOT EXISTS last_seen timestamptz NOT NULL DEFAULT now();
+ALTER TABLE seeking_sessions ADD COLUMN IF NOT EXISTS event_id text;
+
+-- 招聘会场次账本。春招、秋招也是一场带起止时间的记录。
+-- 角色写在 jobfair_event_members，不改 users.role。一人一场只有一个角色。
+CREATE TABLE IF NOT EXISTS jobfair_events (
+    id         text PRIMARY KEY,
+    name       text NOT NULL,
+    status     text NOT NULL DEFAULT 'draft',
+    starts_at  text,
+    ends_at    text,
+    created_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS jobfair_event_members (
+    id         text PRIMARY KEY,
+    event_id   text NOT NULL REFERENCES jobfair_events (id),
+    user_id    text NOT NULL REFERENCES users (id),
+    role       text NOT NULL,
+    created_at timestamptz DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobfair_event_members_unique
+    ON jobfair_event_members (event_id, user_id);
+
+CREATE TABLE IF NOT EXISTS jobfair_event_companies (
+    event_id   text NOT NULL REFERENCES jobfair_events (id),
+    company_id text NOT NULL REFERENCES companies (id),
+    created_at timestamptz DEFAULT now(),
+    PRIMARY KEY (event_id, company_id)
+);
+
+-- 存量脏 event_id 先清空，再补 seeking_sessions → jobfair_events 外键。
+UPDATE seeking_sessions SET event_id = NULL
+ WHERE event_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM jobfair_events e WHERE e.id = seeking_sessions.event_id);
+ALTER TABLE seeking_sessions DROP CONSTRAINT IF EXISTS seeking_sessions_event_id_fkey;
+ALTER TABLE seeking_sessions ADD CONSTRAINT seeking_sessions_event_id_fkey
+    FOREIGN KEY (event_id) REFERENCES jobfair_events (id) ON DELETE SET NULL;

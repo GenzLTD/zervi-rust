@@ -37,20 +37,52 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
         .route(
+            "/v1/jobs/seeking/windows",
+            get(crate::seeking_window::list_windows),
+        )
+        .route(
             "/v1/jobs/seeking/start",
-            axum::routing::post(crate::jobfair::start_seeking),
+            axum::routing::post(crate::seeking_window::start_seeking),
         )
         .route(
             "/v1/jobs/seeking/stop",
-            axum::routing::post(crate::jobfair::stop_seeking),
+            axum::routing::post(crate::seeking_window::stop_seeking),
         )
         .route(
             "/v1/jobs/seeking/status",
-            get(crate::jobfair::seeking_status),
+            get(crate::seeking_window::seeking_status),
         )
         .route(
             "/v1/jobfair/check-in",
             axum::routing::post(crate::checkin::check_in),
+        )
+        .route(
+            "/v1/jobfair/events",
+            get(crate::seeking_window::list_events).post(crate::seeking_window::create_event),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id",
+            get(crate::seeking_window::get_event),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/close",
+            axum::routing::post(crate::seeking_window::close_event),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/open",
+            axum::routing::post(crate::seeking_window::open_event),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/members",
+            axum::routing::post(crate::seeking_window::grant_member),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/companies",
+            axum::routing::post(crate::seeking_window::attach_companies),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/sessions/:session_id",
+            axum::routing::post(crate::seeking_window::attach_session),
         )
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/:job_id", get(job_detail))
@@ -240,9 +272,10 @@ async fn match_jobs(
     if let Err(r) = require_consent(&state, &principal, "job_match").await {
         return *r;
     }
-    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
-        return *r;
-    }
+    let window = match crate::seeking_window::require_window(&state, &principal.user_id).await {
+        Ok(window) => window,
+        Err(r) => return *r,
+    };
     if body.resume_text.trim().len() < 20 {
         return fail(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -253,7 +286,7 @@ async fn match_jobs(
     if let Err(r) = consume_daily(&state, &principal, Resource::JobMatch).await {
         return *r;
     }
-    match library_match_payload(&state, body.resume_text.trim()).await {
+    match library_match_payload(&state, body.resume_text.trim(), &window).await {
         Ok(payload) => Json(payload).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
     }
@@ -275,8 +308,16 @@ async fn single_job_match(state: &AppState, headers: &HeaderMap, body: &MatchBod
     if let Err(r) = require_consent(state, &principal, "job_match").await {
         return *r;
     }
-    if let Err(r) = crate::jobfair::require_seeking_session(state, &principal.user_id).await {
-        return *r;
+    let window = match crate::seeking_window::require_window(state, &principal.user_id).await {
+        Ok(window) => window,
+        Err(r) => return *r,
+    };
+    if !window.allows_company_name(body.job_company.trim()) {
+        return fail(
+            StatusCode::FORBIDDEN,
+            "not_in_event",
+            "这场招聘会只匹配已登记企业的岗位",
+        );
     }
     let jd_text = body.job_description.trim();
     if jd_text.len() < 20 {
@@ -619,7 +660,7 @@ async fn jd_match(
         return *r;
     }
     // 会话检查在取简历之前。静默期不查 documents 里的简历正文。
-    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+    if let Err(r) = crate::seeking_window::require_window(&state, &principal.user_id).await {
         return *r;
     }
     // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404（不区分，防探测）。
@@ -857,7 +898,7 @@ async fn jd_deep_match(
     if let Err(r) = require_consent(&state, &principal, "job_match").await {
         return *r;
     }
-    if let Err(r) = crate::jobfair::require_seeking_session(&state, &principal.user_id).await {
+    if let Err(r) = crate::seeking_window::require_window(&state, &principal.user_id).await {
         return *r;
     }
     let Ok(match_id) = body.match_id.trim().parse::<i64>() else {
@@ -1013,14 +1054,26 @@ async fn jd_deep_match(
     .into_response()
 }
 
-async fn library_match_payload(state: &AppState, resume_text: &str) -> Result<Value, String> {
-    let jobs = load_jobs(state).await?;
+async fn library_match_payload(
+    state: &AppState,
+    resume_text: &str,
+    window: &crate::seeking_window::Window,
+) -> Result<Value, String> {
+    let jobs = crate::seeking_window::jobs_in_window(window, load_jobs(state).await?);
     let total_evaluated = jobs.iter().filter_map(crate::library_match::job_id).count();
     if total_evaluated == 0 {
+        let message = if window.companies.is_some() {
+            "这场招聘会没有可匹配的岗位。"
+        } else {
+            ""
+        };
         return Ok(json!({
             "matches": [],
             "total_evaluated": 0,
             "match_status": "empty_library",
+            "window": window.kind,
+            "event_id": window.event_id,
+            "message": message,
         }));
     }
     let ranked = crate::library_match::rank_library_jobs(resume_text, &jobs);

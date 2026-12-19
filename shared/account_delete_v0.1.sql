@@ -59,10 +59,11 @@ AS $fn$
     -- 且 behavior 与其他用户数据一致（先删行，再删 users）。
     ('resume_blacklist',        'user_id',        'D'),
 
-    -- 招聘会求职者面（shared/jobfair_v1.sql + shared/jobfair_checkin_v1.sql）。这七张表都裸引用 users(id)（NO ACTION），
+    -- 招聘会求职者面（shared/jobfair_v1.sql + shared/jobfair_checkin_v1.sql）。这八张表都裸引用 users(id)（NO ACTION），
     -- 漏跑任何一行都会让末步 DELETE FROM users 直接报外键违例。
-    -- appointment_sessions（场次目录）与 companies（企业目录）是按用户无关的共享目录，
-    -- 不在本清单内；feedback.user_id 可空但仍按"行属于该用户"删。
+    -- appointment_sessions（场次目录）、companies（企业目录）、jobfair_events
+    -- 与 jobfair_event_companies 是按用户无关的共享目录，不在本清单内。
+    -- feedback.user_id 可空但仍按"行属于该用户"删。
     ('favorites',               'user_id',        'D'),
     ('online_resumes',          'user_id',        'D'),
     ('appointment_records',     'user_id',        'D'),
@@ -71,6 +72,7 @@ AS $fn$
     -- 求职会话（active/ended 行都会留在这里）与现场签到漏删会让删号外键失败。
     ('seeking_sessions',        'user_id',        'D'),
     ('jobfair_checkins',        'user_id',        'D'),
+    ('jobfair_event_members',   'user_id',        'D'),
 
     -- 企业侧
     ('job_posts',               'user_id',        'D'),
