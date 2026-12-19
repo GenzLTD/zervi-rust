@@ -220,7 +220,7 @@ pub(crate) async fn seeking_is_active(state: &AppState, user_id: &str) -> Result
 pub(crate) async fn touch_seeking(state: &AppState, user_id: &str) -> Result<(), String> {
     state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "UPDATE seeking_sessions SET last_seen = now() \
              WHERE user_id = $1 AND status = 'active'",
@@ -412,7 +412,7 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
         }
         state
             .db
-            .execute(Statement::from_string(
+            .execute_raw(Statement::from_string(
                 DatabaseBackend::Postgres,
                 sql.to_string(),
             ))
@@ -453,7 +453,7 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
     for (id, name, booth, industry, city, attendance) in DEMO_COMPANIES {
         state
             .db
-            .execute(Statement::from_sql_and_values(
+            .execute_raw(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "INSERT INTO companies (id, name, booth_no, industry, city, attendance) \
                  VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
@@ -473,7 +473,7 @@ async fn seed_if_empty(state: &AppState) -> Result<(), sea_orm::DbErr> {
     for (id, venue, date, slot, capacity, deadline) in demo_sessions {
         state
             .db
-            .execute(Statement::from_sql_and_values(
+            .execute_raw(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "INSERT INTO appointment_sessions \
                  (id, venue, date, time_slot, capacity, booked_count, deadline, status) \
@@ -1124,7 +1124,7 @@ pub(crate) async fn toggle_favorite(
         let id = text(&row, "id");
         if let Err(e) = state
             .db
-            .execute(Statement::from_sql_and_values(
+            .execute_raw(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "DELETE FROM favorites WHERE id = $1",
                 [id.into()],
@@ -1138,7 +1138,7 @@ pub(crate) async fn toggle_favorite(
         let id = uuid::Uuid::new_v4().to_string();
         if let Err(e) = state
             .db
-            .execute(Statement::from_sql_and_values(
+            .execute_raw(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "INSERT INTO favorites (id, user_id, fav_type, target_id) VALUES ($1, $2, $3, $4)",
                 [
@@ -1413,7 +1413,7 @@ pub(crate) async fn book_appointment(
     }
     let updated = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "UPDATE appointment_sessions SET booked_count = booked_count + 1 \
              WHERE id = $1 AND booked_count < capacity",
@@ -1428,7 +1428,7 @@ pub(crate) async fn book_appointment(
     let record_id = uuid::Uuid::new_v4().to_string();
     if let Err(e) = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO appointment_records \
              (id, user_id, role, phone, name, id_type, city, university, education, major, session_id) \
@@ -1458,7 +1458,7 @@ pub(crate) async fn book_appointment(
     {
         let _ = state
             .db
-            .execute(Statement::from_sql_and_values(
+            .execute_raw(Statement::from_sql_and_values(
                 DatabaseBackend::Postgres,
                 "UPDATE appointment_sessions SET booked_count = GREATEST(booked_count - 1, 0) WHERE id = $1",
                 [session_id.into()],
@@ -1469,7 +1469,7 @@ pub(crate) async fn book_appointment(
     let summary = format!("已预约 {} {} {}", date, time_slot, venue);
     let _ = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO service_records (id, user_id, record_type, summary, ref_id) \
              VALUES ($1, $2, 'appointment', $3, $4)",
@@ -1618,7 +1618,7 @@ pub(crate) async fn put_online_resume(
     let id = uuid::Uuid::new_v4().to_string();
     if let Err(e) = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO online_resumes (id, user_id, doc, last_saved_at) \
              VALUES ($1, $2, $3, now()) \
@@ -1693,7 +1693,7 @@ pub(crate) async fn score_resume(
     };
     let _ = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO service_records (id, user_id, record_type, summary, ref_id) \
              VALUES ($1, $2, 'score', $3, 'online')",
@@ -1738,7 +1738,7 @@ pub(crate) async fn submit_feedback(
     let id = uuid::Uuid::new_v4().to_string();
     if let Err(e) = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO feedback (id, user_id, content) VALUES ($1, $2, $3)",
             [id.clone().into(), principal.user_id.into(), content.into()],
@@ -2136,7 +2136,7 @@ pub(crate) async fn query_one(
 ) -> Result<Option<sea_orm::QueryResult>, sea_orm::DbErr> {
     state
         .db
-        .query_one(Statement::from_sql_and_values(
+        .query_one_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             sql,
             values,
@@ -2151,7 +2151,7 @@ pub(crate) async fn query_all(
 ) -> Result<Vec<sea_orm::QueryResult>, sea_orm::DbErr> {
     state
         .db
-        .query_all(Statement::from_sql_and_values(
+        .query_all_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             sql,
             values,

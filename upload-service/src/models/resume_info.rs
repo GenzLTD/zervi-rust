@@ -5,13 +5,17 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "resume_extracted_info")]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false, column_type = "String(Some(36))")]
+    #[sea_orm(
+        primary_key,
+        auto_increment = false,
+        column_type = "String(StringLen::N(36))"
+    )]
     pub id: String,
 
-    #[sea_orm(column_type = "String(Some(36))")]
+    #[sea_orm(column_type = "String(StringLen::N(36))")]
     pub parsed_doc_id: String,
 
-    #[sea_orm(column_type = "String(Some(36))")]
+    #[sea_orm(column_type = "String(StringLen::N(36))")]
     pub upload_id: String,
 
     pub name: Option<String>,
@@ -36,7 +40,7 @@ pub struct Model {
     pub quality_confidence: Option<f64>,
     pub extraction_confidence: Option<f64>,
 
-    #[sea_orm(column_type = "String(Some(20))")]
+    #[sea_orm(column_type = "String(StringLen::N(20))")]
     pub category: Option<String>,
 
     pub extracted_at: NaiveDateTime,

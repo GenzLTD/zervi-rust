@@ -5,35 +5,39 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "uploads")]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false, column_type = "String(Some(36))")]
+    #[sea_orm(
+        primary_key,
+        auto_increment = false,
+        column_type = "String(StringLen::N(36))"
+    )]
     pub id: String,
 
-    #[sea_orm(column_type = "String(Some(36))")]
+    #[sea_orm(column_type = "String(StringLen::N(36))")]
     pub user_id: String,
 
-    #[sea_orm(column_type = "String(Some(255))")]
+    #[sea_orm(column_type = "String(StringLen::N(255))")]
     pub original_name: String,
 
-    #[sea_orm(column_type = "String(Some(255))")]
+    #[sea_orm(column_type = "String(StringLen::N(255))")]
     pub stored_name: String,
 
-    #[sea_orm(column_type = "String(Some(500))")]
+    #[sea_orm(column_type = "String(StringLen::N(500))")]
     pub file_path: String,
 
     pub file_size: i64,
 
-    #[sea_orm(column_type = "String(Some(100))")]
+    #[sea_orm(column_type = "String(StringLen::N(100))")]
     pub mime_type: String,
 
-    #[sea_orm(column_type = "String(Some(20))")]
+    #[sea_orm(column_type = "String(StringLen::N(20))")]
     pub storage_type: StorageType,
 
-    #[sea_orm(column_type = "String(Some(20))")]
+    #[sea_orm(column_type = "String(StringLen::N(20))")]
     pub status: UploadStatus,
 
     pub upload_ip: Option<String>,
 
-    #[sea_orm(column_type = "String(Some(64))")]
+    #[sea_orm(column_type = "String(StringLen::N(64))")]
     pub file_hash: Option<String>,
 
     pub created_at: NaiveDateTime,
@@ -41,7 +45,7 @@ pub struct Model {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
-#[sea_orm(rs_type = "String", db_type = "String(Some(20))")]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(20))")]
 pub enum StorageType {
     #[sea_orm(string_value = "local")]
     Local,
@@ -59,7 +63,7 @@ impl std::fmt::Display for StorageType {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
-#[sea_orm(rs_type = "String", db_type = "String(Some(20))")]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(20))")]
 pub enum UploadStatus {
     #[sea_orm(string_value = "uploaded")]
     Uploaded,

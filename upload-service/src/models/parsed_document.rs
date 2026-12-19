@@ -5,10 +5,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "parsed_documents")]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false, column_type = "String(Some(36))")]
+    #[sea_orm(
+        primary_key,
+        auto_increment = false,
+        column_type = "String(StringLen::N(36))"
+    )]
     pub id: String,
 
-    #[sea_orm(column_type = "String(Some(36))")]
+    #[sea_orm(column_type = "String(StringLen::N(36))")]
     pub upload_id: String,
 
     #[sea_orm(column_type = "Text")]
@@ -21,7 +25,7 @@ pub struct Model {
     pub parsed_at: NaiveDateTime,
     pub parse_duration_ms: Option<i32>,
 
-    #[sea_orm(column_type = "String(Some(32))")]
+    #[sea_orm(column_type = "String(StringLen::N(32))")]
     pub classification_type: Option<String>,
     pub classification_confidence: Option<f64>,
     pub ocr_confidence: Option<f64>,

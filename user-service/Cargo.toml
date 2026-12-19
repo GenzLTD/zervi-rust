@@ -22,6 +22,8 @@ jsonwebtoken.workspace = true
 
 # 密码哈希
 argon2.workspace = true
+# argon2 0.5 的 SaltString::generate 需要 rand_core 的 OsRng（sqlx 0.9 不再间接启用 rand_core/getrandom）
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 # 日志
 tracing.workspace = true
