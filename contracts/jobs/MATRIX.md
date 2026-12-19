@@ -77,12 +77,18 @@
 | P1 | `5d90a8a`（`rust-toolchain.toml` + CI pin 1.99.1） | — | 单独摘出合 main，修 main 自 12-13 起的连续 CI failure | 仓库级事项，不随 #42 代码改动；main 现状已复核实为 failure |
 | W1 | 求职窗口 `GET /v1/jobs/seeking/windows`，`POST /v1/jobs/seeking/start` 可带 `event_id` | 无此机制 | 个人求职期，或本场开放且本人为求职者；场次匹配只保留已登记企业的岗位。门控沿用 D8：`last_seen`、24h TTL、过渡兼容。场次账本在本机 Postgres：`jobfair_events` / `jobfair_event_members` / `jobfair_event_companies`。分数仍是库内 0..1 词面匹配 | 📝 后端已就绪（PR #54 合入 main）；窗口调用待三端联调验收，场次管理接口待三端接入；106 无对等机制。分数域仍按 C1 不可比 |
 
-### W1 后续跟进（PR #54 合并后登记，不阻断后端合入）
+### W1 后续跟进（PR #54 合并后登记；2026-12-19 规范化修复已落）
 
+已修复（2026-12-19，W1 规范化跟进 PR）：
+- `open_event` 重开已过结束时间的场次 → 409 `event_expired`（日期按当天 23:59:59、时间戳按 +0800 判定；`ends_at` 为空视为不结束）。
+- `list_events` 改为单条 SQL 聚合 `company_count`（去掉逐场 COUNT / N+1）。
+- 窗口过滤按企业 id 优先：岗位带 `companyId`/`company_id` 时只认 id，无 id 的老数据回退企业名精确匹配（避免同名/改名误判）。
+- `seeking_window` 单测 4 → 6（新增企业 id 优先/名回退、过期场次判定）。
+
+仍待跟进（不阻断）：
 - 窗口范围：`/v1/jobs/list`、`/v1/jobs/search`、`/v1/jobs/:job_id` 当前不按场次企业收窄，需产品确认是否收窄。
 - 单岗匹配：场次窗口下 `POST /v1/jobs/match`（带 `job_description`）要求 `job_company` 属本场登记企业，否则 403 `not_in_event`；待三端 JdMatch 页联调确认是否传 `job_company`。
-- 场次状态：`create_event` 写入 `status='open'`（表默认 `draft`）；`open_event` 可重开已过起止日期的场次（匹配时仍会被 `window_is_open` 拒绝）。
-- 管理接口：`list_events` 逐场 COUNT（N+1）；`ZERVI_DEV_AUTH=1` 时 `can_open_event` 放行任意已登录用户，而 `can_manage` 仅 admin/本场主办方；生产禁开 dev 开关。
-- 窗口过滤：`jobs_in_window` 按企业名精确匹配，企业重名/改名有漏匹配或误放行风险；岗位数据带 `company_id` 后改为按 id。
-- 测试：`seeking_window` 目前 4 条纯函数单测；补授权拒绝、场次关闭/角色变化、外键/状态一致性的库或 HTTP 测试。
+- 场次状态：`create_event` 写入 `status='open'`（表默认 `draft`，保留现状）。
+- 管理接口：`ZERVI_DEV_AUTH=1` 时 `can_open_event` 放行任意已登录用户，而 `can_manage` 仅 admin/本场主办方；生产禁开 dev 开关。
+- 测试：仍缺授权拒绝、场次关闭/角色变化、外键/状态一致性的库或 HTTP 测试（CI 无 Postgres，需另搭）。
 - 收紧门控：D8 / D9 默认强制待三端对窗口与投递接口联调验收后再切（`ZERVI_ENFORCE_SEEKING_SESSION=1` / `ZERVI_REQUIRE_EXPLICIT_APPLICATION_CONSENT=1`）。
