@@ -4,6 +4,7 @@ mod checkin;
 mod jobfair;
 mod library_match;
 mod routes;
+mod seeking_window;
 
 use common::looma::AppState;
 use std::net::SocketAddr;

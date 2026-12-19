@@ -120,17 +120,17 @@ pub(crate) fn recommend_limit(raw: Option<i64>) -> i64 {
 
 /// 求职会话空闲超时（小时）：超过该时长没有任何活跃访问的 active 会话视为自动结束，
 /// 避免客户端异常退出/用户登出后永久保持 active。
-const SEEKING_IDLE_TTL_HOURS: i64 = 24;
+pub(crate) const SEEKING_IDLE_TTL_HOURS: i64 = 24;
 
 /// 是否强制要求 active 求职会话。默认关闭（兼容期）：三端（小程序/鸿蒙/iOS）尚未接入
 /// `seeking/start|stop` 前，未开过会话的旧客户端放行；显式 `seeking/stop` 之后和
 /// 超过 TTL 的会话仍拒绝。显式设置 `ZERVI_ENFORCE_SEEKING_SESSION=1` 切严格。
-fn seeking_enforcement_enabled() -> bool {
+pub(crate) fn seeking_enforcement_enabled() -> bool {
     env_truthy("ZERVI_ENFORCE_SEEKING_SESSION")
 }
 
 #[derive(Debug, PartialEq)]
-enum SeekingDecision {
+pub(crate) enum SeekingDecision {
     Allow,
     Reject,
 }
@@ -139,7 +139,7 @@ enum SeekingDecision {
 /// - active 且 last_seen 在 TTL 内：放行；
 /// - 有记录但非 active（含显式 stop 的 ended）或 active 但已超 TTL：拒绝；
 /// - 无记录：兼容期放行旧客户端，强制模式拒绝。
-fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> SeekingDecision {
+pub(crate) fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> SeekingDecision {
     match status {
         Some("active") if fresh => SeekingDecision::Allow,
         Some(_) => SeekingDecision::Reject,
@@ -207,13 +207,13 @@ async fn seeking_state(state: &AppState, user_id: &str) -> Result<(Option<String
     })
 }
 
-async fn seeking_is_active(state: &AppState, user_id: &str) -> Result<bool, String> {
+pub(crate) async fn seeking_is_active(state: &AppState, user_id: &str) -> Result<bool, String> {
     let (status, fresh) = seeking_state(state, user_id).await?;
     Ok(status.as_deref() == Some("active") && fresh)
 }
 
 /// 会话内访问续期（滑动 TTL）。
-async fn touch_seeking(state: &AppState, user_id: &str) -> Result<(), String> {
+pub(crate) async fn touch_seeking(state: &AppState, user_id: &str) -> Result<(), String> {
     state
         .db
         .execute(Statement::from_sql_and_values(
@@ -225,70 +225,6 @@ async fn touch_seeking(state: &AppState, user_id: &str) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
-}
-
-async fn write_seeking(state: &AppState, user_id: &str, active: bool) -> Result<(), String> {
-    let sql = if active {
-        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at, last_seen)
-         VALUES ($1, 'active', now(), NULL, now())
-         ON CONFLICT (user_id) DO UPDATE
-         SET status = 'active', started_at = now(), ended_at = NULL, last_seen = now()"
-    } else {
-        "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at, last_seen)
-         VALUES ($1, 'ended', now(), now(), now())
-         ON CONFLICT (user_id) DO UPDATE
-         SET status = 'ended', ended_at = now(), last_seen = now()"
-    };
-    state
-        .db
-        .execute(Statement::from_sql_and_values(
-            DatabaseBackend::Postgres,
-            sql,
-            [user_id.to_string().into()],
-        ))
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-pub async fn start_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
-        Ok(p) => p,
-        Err(r) => return *r,
-    };
-    if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
-        return *r;
-    }
-    if let Err(e) = write_seeking(&state, &principal.user_id, true).await {
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
-    }
-    Json(json!({ "session": "active", "active": true })).into_response()
-}
-
-pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
-        Ok(p) => p,
-        Err(r) => return *r,
-    };
-    if let Err(e) = write_seeking(&state, &principal.user_id, false).await {
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e);
-    }
-    Json(json!({ "session": "ended", "active": false })).into_response()
-}
-
-pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
-        Ok(p) => p,
-        Err(r) => return *r,
-    };
-    match seeking_is_active(&state, &principal.user_id).await {
-        Ok(active) => Json(json!({
-            "session": if active { "active" } else { "ended" },
-            "active": active,
-        }))
-        .into_response(),
-        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
-    }
 }
 
 fn signal_tokens(text: &str) -> HashSet<String> {
@@ -424,15 +360,16 @@ async fn collect_session_signals(state: &AppState, user_id: &str) -> Result<Stri
 
 /// 会话内推荐。只读动作记录和 JD，不写投递，不发面试，不读简历。
 pub async fn recommend_in_session(state: &AppState, user_id: &str, limit: i64) -> Response {
-    if let Err(r) = require_seeking_session(state, user_id).await {
-        return *r;
-    }
+    let window = match crate::seeking_window::require_window(state, user_id).await {
+        Ok(window) => window,
+        Err(r) => return r,
+    };
     let signal = match collect_session_signals(state, user_id).await {
         Ok(s) => s,
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
     };
     let jobs = match load_job_docs(state).await {
-        Ok(j) => j,
+        Ok(j) => crate::seeking_window::jobs_in_window(&window, j),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
     };
     let ranked = rank_jobs_by_signals(&jobs, &signal, limit as usize);
@@ -735,7 +672,7 @@ fn job_id(job: &Value) -> String {
 }
 
 /// 岗位所属企业名：终端岗位文档里 `company` / `companyName` / `company_name` 都可能是名字。
-fn job_company_name(job: &Value) -> String {
+pub(crate) fn job_company_name(job: &Value) -> String {
     for key in ["companyName", "company_name", "company"] {
         if let Some(name) = job.get(key).and_then(|v| v.as_str()) {
             let name = name.trim();
@@ -2155,7 +2092,7 @@ async fn job_counts_by_company(state: &AppState) -> Result<HashMap<String, i64>,
     Ok(counts)
 }
 
-async fn load_job_docs(state: &AppState) -> Result<Vec<Value>, String> {
+pub(crate) async fn load_job_docs(state: &AppState) -> Result<Vec<Value>, String> {
     let rows = documents::Entity::find()
         .filter(documents::Column::DocType.eq("job"))
         .all(&state.db)
@@ -2188,7 +2125,7 @@ async fn scalar_i64(
     Ok(row.try_get::<i64>("", "n").unwrap_or(0))
 }
 
-async fn query_one(
+pub(crate) async fn query_one(
     state: &AppState,
     sql: &str,
     values: Vec<sea_orm::Value>,
@@ -2203,7 +2140,7 @@ async fn query_one(
         .await
 }
 
-async fn query_all(
+pub(crate) async fn query_all(
     state: &AppState,
     sql: &str,
     values: Vec<sea_orm::Value>,
@@ -2218,7 +2155,7 @@ async fn query_all(
         .await
 }
 
-fn text(row: &sea_orm::QueryResult, col: &str) -> String {
+pub(crate) fn text(row: &sea_orm::QueryResult, col: &str) -> String {
     row.try_get::<String>("", col).unwrap_or_default()
 }
 
