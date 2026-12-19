@@ -64,13 +64,13 @@ anyhow = "1.0"
 thiserror = "1.0"
 
 # HTTP客户端
-reqwest = { version = "0.11", features = ["json", "multipart"] }
+reqwest = { version = "0.12", features = ["json", "multipart"] }
 
 # Redis
 redis = { version = "0.23", features = ["tokio-comp", "connection-manager"] }
 
 # 验证
-validator = { version = "0.16", features = ["derive"] }
+validator = { version = "0.21", features = ["derive"] }
 
 # 配置
 config = "0.13"
