@@ -191,15 +191,26 @@ fn app() -> anyhow::Result<Router> {
         .route("/v1/jobs/:job_id", any(route_to_job_service))
         .route("/v1/jobfair/events", any(route_to_job_service))
         .route("/v1/jobfair/events/:event_id", any(route_to_job_service))
-        .route("/v1/jobfair/events/:event_id/close", any(route_to_job_service))
-        .route("/v1/jobfair/events/:event_id/open", any(route_to_job_service))
-        .route("/v1/jobfair/events/:event_id/members", any(route_to_job_service))
-        .route("/v1/jobfair/events/:event_id/companies", any(route_to_job_service))
+        .route(
+            "/v1/jobfair/events/:event_id/close",
+            any(route_to_job_service),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/open",
+            any(route_to_job_service),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/members",
+            any(route_to_job_service),
+        )
+        .route(
+            "/v1/jobfair/events/:event_id/companies",
+            any(route_to_job_service),
+        )
         .route(
             "/v1/jobfair/events/:event_id/sessions/:session_id",
             any(route_to_job_service),
         )
-
         // 招聘会求职者面（企业 / 预约 / 收藏 / 反馈 / 服务记录）→ job-service。
         .route("/v1/companies", any(route_to_job_service))
         .route("/v1/companies/:company_id/jobs", any(route_to_job_service))

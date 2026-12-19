@@ -82,7 +82,10 @@ fn bound_instant(raw: &str, end_of_day: bool) -> Option<chrono::DateTime<chrono:
 }
 
 pub fn event_bounds_ordered(starts_at: &str, ends_at: &str) -> bool {
-    match (bound_instant(starts_at, false), bound_instant(ends_at, true)) {
+    match (
+        bound_instant(starts_at, false),
+        bound_instant(ends_at, true),
+    ) {
         (Some(start), Some(end)) => start <= end,
         _ => true,
     }
@@ -137,7 +140,11 @@ async fn member_role(state: &AppState, event_id: &str, user_id: &str) -> Result<
     Ok(row.map(|r| text(&r, "role")).unwrap_or_default())
 }
 
-async fn can_manage(state: &AppState, principal: &Principal, event_id: &str) -> Result<bool, String> {
+async fn can_manage(
+    state: &AppState,
+    principal: &Principal,
+    event_id: &str,
+) -> Result<bool, String> {
     if is_admin(principal) {
         return Ok(true);
     }
@@ -187,28 +194,42 @@ async fn event_company_names(state: &AppState, event_id: &str) -> Result<HashSet
 }
 
 /// 进入一场之前：场次存在、当前开放、本人是本场求职者。
-async fn check_event(state: &AppState, user_id: &str, event_id: &str) -> Result<Window, Response> {
-    let Some(event) = load_event(state, event_id).await.map_err(|e| {
-        fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)
-    })? else {
-        return Err(fail(StatusCode::NOT_FOUND, "not_found", "招聘会不存在"));
+async fn check_event(
+    state: &AppState,
+    user_id: &str,
+    event_id: &str,
+) -> Result<Window, Box<Response>> {
+    let Some(event) = load_event(state, event_id)
+        .await
+        .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?
+    else {
+        return Err(Box::new(fail(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "招聘会不存在",
+        )));
     };
-    if !window_is_open(&event.status, &event.starts_at, &event.ends_at, &now_stamp()) {
-        return Err(fail(
+    if !window_is_open(
+        &event.status,
+        &event.starts_at,
+        &event.ends_at,
+        &now_stamp(),
+    ) {
+        return Err(Box::new(fail(
             StatusCode::FORBIDDEN,
             "event_closed",
             "这场招聘会未开放，或还不在它的起止时间内。",
-        ));
+        )));
     }
-    let role = member_role(state, event_id, user_id).await.map_err(|e| {
-        fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)
-    })?;
+    let role = member_role(state, event_id, user_id)
+        .await
+        .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?;
     if role != "jobseeker" {
-        return Err(fail(
+        return Err(Box::new(fail(
             StatusCode::FORBIDDEN,
             "not_member",
             "只有本场求职者可以在这场里打开匹配。",
-        ));
+        )));
     }
     Ok(Window {
         kind: "event",
@@ -262,20 +283,35 @@ fn personal_window() -> Window {
 
 /// 求职窗口门控沿用 D8：读 `last_seen` 与 24h TTL，默认过渡兼容；active 访问滑动续期。
 /// 绑了场次时，场次关闭或身份不再是求职者则拒绝，且调用方不得读简历。
-pub async fn require_window(state: &AppState, user_id: &str) -> Result<Window, Response> {
+pub async fn require_window(state: &AppState, user_id: &str) -> Result<Window, Box<Response>> {
     require_seeking_session(state, user_id).await?;
-    let (_status, _fresh, event_id) = current_session(state, user_id).await.map_err(|e| {
-        fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)
-    })?;
+    let (_status, _fresh, event_id) = current_session(state, user_id)
+        .await
+        .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?;
     let Some(event_id) = event_id else {
         return Ok(personal_window());
     };
     // 兼容期无会话记录时不会绑场次；有 event_id 的行必须仍是有效窗口。
     let mut window = check_event(state, user_id, &event_id).await?;
-    window.companies = Some(event_company_names(state, &event_id).await.map_err(|e| {
-        fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)
-    })?);
+    window.companies = Some(
+        event_company_names(state, &event_id)
+            .await
+            .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?,
+    );
     Ok(window)
+}
+
+impl Window {
+    /// 个人求职期不按企业收窄。场次窗口只接受已登记企业名。
+    pub fn allows_company_name(&self, name: &str) -> bool {
+        match &self.companies {
+            None => true,
+            Some(companies) => {
+                let name = name.trim();
+                !name.is_empty() && companies.contains(name)
+            }
+        }
+    }
 }
 
 fn json_body(body: &Bytes) -> Value {
@@ -296,7 +332,7 @@ fn body_text(body: &Value, key: &str) -> String {
 pub async fn list_windows(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let mut windows = vec![json!({
         "kind": "personal",
@@ -315,7 +351,13 @@ pub async fn list_windows(State(state): State<AppState>, headers: HeaderMap) -> 
     .await
     {
         Ok(rows) => rows,
-        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e.to_string()),
+        Err(e) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                e.to_string(),
+            )
+        }
     };
     let now = now_stamp();
     for row in rows {
@@ -343,10 +385,10 @@ pub async fn start_seeking(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(r) = require_consent(&state, &principal, "jobseeker_core").await {
-        return r;
+        return *r;
     }
     let payload = json_body(&body);
     let event_id = body_text(&payload, "event_id");
@@ -360,7 +402,7 @@ pub async fn start_seeking(
     } else {
         match check_event(&state, &principal.user_id, &event_id).await {
             Ok(window) => window,
-            Err(r) => return r,
+            Err(r) => return *r,
         }
     };
     let event_value: sea_orm::Value = match window.event_id.clone() {
@@ -394,7 +436,7 @@ pub async fn start_seeking(
 pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if let Err(e) = state
         .db
@@ -416,7 +458,7 @@ pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> 
 pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let active = match seeking_is_active(&state, &principal.user_id).await {
         Ok(active) => active,
@@ -448,7 +490,7 @@ pub async fn seeking_status(State(state): State<AppState>, headers: HeaderMap) -
                 }))
                 .into_response();
             }
-            Err(resp) if resp.status().is_server_error() => return resp,
+            Err(resp) if resp.status().is_server_error() => return *resp,
             Err(_) => {
                 return Json(json!({
                     "session": "ended",
@@ -499,7 +541,7 @@ fn event_json(event: &EventRow, role: &str, company_count: i64) -> Value {
 pub async fn list_events(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let sql = if is_admin(&principal) {
         "SELECT e.id, e.name, e.status, e.starts_at, e.ends_at, m.role AS role
@@ -540,10 +582,14 @@ pub async fn create_event(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if !can_open_event(&principal) {
-        return fail(StatusCode::FORBIDDEN, "forbidden", "只有管理员可以开办招聘会");
+        return fail(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "只有管理员可以开办招聘会",
+        );
     }
     let payload = json_body(&body);
     let name = body_text(&payload, "name");
@@ -639,7 +685,7 @@ pub async fn get_event(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let event = match load_event(&state, &event_id).await {
         Ok(Some(event)) => event,
@@ -682,7 +728,7 @@ async fn set_event_status(
 ) -> Response {
     let principal = match resolve_principal(state, headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match load_event(state, event_id).await {
         Ok(Some(_)) => {}
@@ -738,7 +784,7 @@ pub async fn grant_member(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let payload = json_body(&body);
     let target_id = body_text(&payload, "user_id");
@@ -757,7 +803,13 @@ pub async fn grant_member(
     }
     match can_manage(&state, &principal, &event_id).await {
         Ok(true) => {}
-        Ok(false) => return fail(StatusCode::FORBIDDEN, "forbidden", "只有本场主办方可以授予角色"),
+        Ok(false) => {
+            return fail(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "只有本场主办方可以授予角色",
+            )
+        }
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
     }
     match query_one(
@@ -801,7 +853,7 @@ pub async fn attach_companies(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match load_event(&state, &event_id).await {
         Ok(Some(_)) => {}
@@ -890,7 +942,7 @@ pub async fn attach_session(
 ) -> Response {
     let principal = match resolve_principal(&state, &headers, AuthMode::Required).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match load_event(&state, &event_id).await {
         Ok(Some(_)) => {}
@@ -899,7 +951,13 @@ pub async fn attach_session(
     }
     match can_manage(&state, &principal, &event_id).await {
         Ok(true) => {}
-        Ok(false) => return fail(StatusCode::FORBIDDEN, "forbidden", "只有本场主办方可以挂靠预约场次"),
+        Ok(false) => {
+            return fail(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "只有本场主办方可以挂靠预约场次",
+            )
+        }
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
     }
     let current_event = match query_one(
@@ -966,8 +1024,35 @@ mod tests {
         assert!(valid_event_bound("2026-12-18T15:00:00+0800"));
         assert!(!valid_event_bound("2026-12-18T15:00:00Z"));
         assert!(!valid_event_bound("2026-12-18T15:00:00+08:00"));
-        assert!(event_bounds_ordered("2026-12-18", "2026-12-18T18:00:00+0800"));
+        assert!(event_bounds_ordered(
+            "2026-12-18",
+            "2026-12-18T18:00:00+0800"
+        ));
         assert!(!event_bounds_ordered("2026-12-19", "2026-12-18"));
+    }
+
+    #[test]
+    fn event_window_allows_only_registered_company_names() {
+        let personal = Window {
+            kind: "personal",
+            event_id: None,
+            name: "个人求职期".into(),
+            companies: None,
+        };
+        assert!(personal.allows_company_name(""));
+        assert!(personal.allows_company_name("任意企业"));
+
+        let mut companies = HashSet::new();
+        companies.insert("深圳市中医院".into());
+        let event = Window {
+            kind: "event",
+            event_id: Some("fair-1".into()),
+            name: "春招".into(),
+            companies: Some(companies),
+        };
+        assert!(event.allows_company_name("深圳市中医院"));
+        assert!(!event.allows_company_name("其他医院"));
+        assert!(!event.allows_company_name(""));
     }
 
     #[test]

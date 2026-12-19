@@ -36,7 +36,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/search", get(crate::jobfair::search_jobs))
         .route("/v1/jobs/seed-demo", axum::routing::post(seed_demo))
         .route("/v1/jobs/recommend", get(recommend_jobs))
-        .route("/v1/jobs/seeking/windows", get(crate::seeking_window::list_windows))
+        .route(
+            "/v1/jobs/seeking/windows",
+            get(crate::seeking_window::list_windows),
+        )
         .route(
             "/v1/jobs/seeking/start",
             axum::routing::post(crate::seeking_window::start_seeking),
@@ -57,7 +60,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/jobfair/events",
             get(crate::seeking_window::list_events).post(crate::seeking_window::create_event),
         )
-        .route("/v1/jobfair/events/:event_id", get(crate::seeking_window::get_event))
+        .route(
+            "/v1/jobfair/events/:event_id",
+            get(crate::seeking_window::get_event),
+        )
         .route(
             "/v1/jobfair/events/:event_id/close",
             axum::routing::post(crate::seeking_window::close_event),
@@ -268,7 +274,7 @@ async fn match_jobs(
     }
     let window = match crate::seeking_window::require_window(&state, &principal.user_id).await {
         Ok(window) => window,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     if body.resume_text.trim().len() < 20 {
         return fail(
@@ -302,8 +308,16 @@ async fn single_job_match(state: &AppState, headers: &HeaderMap, body: &MatchBod
     if let Err(r) = require_consent(state, &principal, "job_match").await {
         return *r;
     }
-    if let Err(r) = crate::jobfair::require_seeking_session(state, &principal.user_id).await {
-        return *r;
+    let window = match crate::seeking_window::require_window(state, &principal.user_id).await {
+        Ok(window) => window,
+        Err(r) => return *r,
+    };
+    if !window.allows_company_name(body.job_company.trim()) {
+        return fail(
+            StatusCode::FORBIDDEN,
+            "not_in_event",
+            "这场招聘会只匹配已登记企业的岗位",
+        );
     }
     let jd_text = body.job_description.trim();
     if jd_text.len() < 20 {
@@ -647,7 +661,7 @@ async fn jd_match(
     }
     // 会话检查在取简历之前。静默期不查 documents 里的简历正文。
     if let Err(r) = crate::seeking_window::require_window(&state, &principal.user_id).await {
-        return r;
+        return *r;
     }
     // resume_identity.v1：resume_id > resume_external_id；未命中/归属不符同 404（不区分，防探测）。
     let resume_id = if !body.resume_id.trim().is_empty() {
@@ -885,7 +899,7 @@ async fn jd_deep_match(
         return *r;
     }
     if let Err(r) = crate::seeking_window::require_window(&state, &principal.user_id).await {
-        return r;
+        return *r;
     }
     let Ok(match_id) = body.match_id.trim().parse::<i64>() else {
         return fail(StatusCode::BAD_REQUEST, "bad_request", "match_id required");

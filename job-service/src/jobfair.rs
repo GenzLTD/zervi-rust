@@ -139,7 +139,11 @@ pub(crate) enum SeekingDecision {
 /// - active 且 last_seen 在 TTL 内：放行；
 /// - 有记录但非 active（含显式 stop 的 ended）或 active 但已超 TTL：拒绝；
 /// - 无记录：兼容期放行旧客户端，强制模式拒绝。
-pub(crate) fn seeking_decision(status: Option<&str>, fresh: bool, enforce: bool) -> SeekingDecision {
+pub(crate) fn seeking_decision(
+    status: Option<&str>,
+    fresh: bool,
+    enforce: bool,
+) -> SeekingDecision {
     match status {
         Some("active") if fresh => SeekingDecision::Allow,
         Some(_) => SeekingDecision::Reject,
@@ -362,7 +366,7 @@ async fn collect_session_signals(state: &AppState, user_id: &str) -> Result<Stri
 pub async fn recommend_in_session(state: &AppState, user_id: &str, limit: i64) -> Response {
     let window = match crate::seeking_window::require_window(state, user_id).await {
         Ok(window) => window,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let signal = match collect_session_signals(state, user_id).await {
         Ok(s) => s,
