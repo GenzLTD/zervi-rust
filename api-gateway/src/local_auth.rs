@@ -315,7 +315,10 @@ const SELECT_COLUMNS: &str = "id, email, name, tier, role, password_hash";
 
 async fn find_by_email(db: &PgPool, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
     let sql = format!("SELECT {SELECT_COLUMNS} FROM users WHERE lower(email) = lower($1) LIMIT 1");
-    let row = sqlx::query(&sql).bind(email).fetch_optional(db).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(email)
+        .fetch_optional(db)
+        .await?;
     Ok(row.map(|r| UserRow {
         id: text(&r, "id"),
         email: text(&r, "email"),
@@ -331,7 +334,10 @@ async fn find_by_email(db: &PgPool, email: &str) -> Result<Option<UserRow>, sqlx
 
 async fn find_by_id(db: &PgPool, id: &str) -> Result<Option<UserRow>, sqlx::Error> {
     let sql = format!("SELECT {SELECT_COLUMNS} FROM users WHERE id = $1 LIMIT 1");
-    let row = sqlx::query(&sql).bind(id).fetch_optional(db).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
     Ok(row.map(|r| UserRow {
         id: text(&r, "id"),
         email: text(&r, "email"),
@@ -633,7 +639,10 @@ fn openid_log_id(openid: &str) -> String {
 
 async fn find_by_openid(db: &PgPool, openid: &str) -> Result<Option<UserRow>, sqlx::Error> {
     let sql = format!("SELECT {SELECT_COLUMNS} FROM users WHERE wechat_openid = $1 LIMIT 1");
-    let row = sqlx::query(&sql).bind(openid).fetch_optional(db).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(openid)
+        .fetch_optional(db)
+        .await?;
     Ok(row.map(|r| UserRow {
         id: text(&r, "id"),
         email: text(&r, "email"),

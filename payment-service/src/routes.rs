@@ -662,7 +662,7 @@ async fn recompute_user_tier(
         [user_id.into()],
     );
 
-    let row = db.query_one(stmt).await?.ok_or_else(|| {
+    let row = db.query_one_raw(stmt).await?.ok_or_else(|| {
         tracing::error!(user_id = %user_id, "recompute_user_tier: 数据库未返回任何行");
         sea_orm::DbErr::RecordNotFound("recompute_user_tier 无返回".into())
     })?;

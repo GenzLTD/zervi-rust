@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "users")]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false, column_type = "String(Some(36))")]
+    #[sea_orm(
+        primary_key,
+        auto_increment = false,
+        column_type = "String(StringLen::N(36))"
+    )]
     pub id: String,
 
     #[sea_orm(unique)]
@@ -16,10 +20,10 @@ pub struct Model {
     pub name: String,
     pub avatar: Option<String>,
 
-    #[sea_orm(column_type = "String(Some(20))")]
+    #[sea_orm(column_type = "String(StringLen::N(20))")]
     pub role: UserRole,
 
-    #[sea_orm(column_type = "String(Some(20))")]
+    #[sea_orm(column_type = "String(StringLen::N(20))")]
     pub status: UserStatus,
 
     pub created_at: NaiveDateTime,
@@ -30,7 +34,7 @@ pub struct Model {
 // 这些关联在各自的服务中独立管理
 
 #[derive(Debug, Clone, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
-#[sea_orm(rs_type = "String", db_type = "String(Some(20))")]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(20))")]
 pub enum UserRole {
     #[sea_orm(string_value = "candidate")]
     Candidate,
@@ -51,7 +55,7 @@ impl std::fmt::Display for UserRole {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
-#[sea_orm(rs_type = "String", db_type = "String(Some(20))")]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(20))")]
 pub enum UserStatus {
     #[sea_orm(string_value = "active")]
     Active,

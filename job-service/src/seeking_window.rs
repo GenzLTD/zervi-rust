@@ -411,7 +411,7 @@ pub async fn start_seeking(
     };
     if let Err(e) = state
         .db
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at, last_seen, event_id)
              VALUES ($1, 'active', now(), NULL, now(), $2)
@@ -440,7 +440,7 @@ pub async fn stop_seeking(State(state): State<AppState>, headers: HeaderMap) -> 
     };
     if let Err(e) = state
         .db
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO seeking_sessions (user_id, status, started_at, ended_at, last_seen, event_id)
              VALUES ($1, 'ended', now(), now(), now(), NULL)
@@ -629,7 +629,7 @@ pub async fn create_event(
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string()),
     };
     if let Err(e) = txn
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO jobfair_events (id, name, status, starts_at, ends_at)
              VALUES ($1, $2, 'open', $3, $4)",
@@ -645,7 +645,7 @@ pub async fn create_event(
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e.to_string());
     }
     if let Err(e) = txn
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO jobfair_event_members (id, event_id, user_id, role)
              VALUES ($1, $2, $3, 'organizer')",
@@ -748,7 +748,7 @@ async fn set_event_status(
     }
     if let Err(e) = state
         .db
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "UPDATE jobfair_events SET status = $1 WHERE id = $2",
             [status.to_string().into(), event_id.to_string().into()],
@@ -826,7 +826,7 @@ pub async fn grant_member(
     let member_id = Uuid::new_v4().to_string();
     if let Err(e) = state
         .db
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "INSERT INTO jobfair_event_members (id, event_id, user_id, role)
              VALUES ($1, $2, $3, $4)
@@ -917,7 +917,7 @@ pub async fn attach_companies(
     };
     for company_id in &company_ids {
         if let Err(e) = txn
-            .execute(sea_orm::Statement::from_sql_and_values(
+            .execute_raw(sea_orm::Statement::from_sql_and_values(
                 sea_orm::DatabaseBackend::Postgres,
                 "INSERT INTO jobfair_event_companies (event_id, company_id)
                  VALUES ($1, $2)
@@ -980,7 +980,7 @@ pub async fn attach_session(
     }
     match state
         .db
-        .execute(sea_orm::Statement::from_sql_and_values(
+        .execute_raw(sea_orm::Statement::from_sql_and_values(
             sea_orm::DatabaseBackend::Postgres,
             "UPDATE appointment_sessions SET event_id = $1
              WHERE id = $2 AND (event_id IS NULL OR event_id = '' OR event_id = $1)",

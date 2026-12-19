@@ -38,7 +38,7 @@ pub async fn ensure_schema(state: &AppState) -> Result<(), sea_orm::DbErr> {
         }
         state
             .db
-            .execute(Statement::from_string(
+            .execute_raw(Statement::from_string(
                 DatabaseBackend::Postgres,
                 sql.to_string(),
             ))
@@ -83,7 +83,7 @@ pub async fn check_in(
     let checkin_id = uuid::Uuid::new_v4().to_string();
     if let Err(e) = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .execute_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "INSERT INTO jobfair_checkins (id, user_id, event_id, intent) VALUES ($1, $2, $3, $4)",
             [
@@ -175,7 +175,7 @@ async fn load_shared_intent(state: &AppState, user_id: &str) -> Result<String, S
 async fn load_online_resume(state: &AppState, user_id: &str) -> Result<Option<Value>, String> {
     let row = state
         .db
-        .query_one(Statement::from_sql_and_values(
+        .query_one_raw(Statement::from_sql_and_values(
             DatabaseBackend::Postgres,
             "SELECT doc FROM online_resumes WHERE user_id = $1",
             [user_id.to_string().into()],
@@ -343,7 +343,7 @@ async fn load_library_jobs(state: &AppState) -> Result<Vec<Value>, String> {
 async fn load_companies(state: &AppState) -> Result<Vec<(String, String, String)>, String> {
     let rows = state
         .db
-        .query_all(Statement::from_string(
+        .query_all_raw(Statement::from_string(
             DatabaseBackend::Postgres,
             "SELECT id, name, booth_no FROM companies".to_string(),
         ))

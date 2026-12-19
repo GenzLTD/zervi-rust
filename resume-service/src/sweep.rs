@@ -204,7 +204,7 @@ async fn candidate_ids(state: &AppState, after_id: i64) -> Result<Vec<i64>, sea_
         CANDIDATE_SQL,
         [after_id.into(), BATCH.into()],
     );
-    let rows = state.db.query_all(stmt).await?;
+    let rows = state.db.query_all_raw(stmt).await?;
     Ok(rows
         .iter()
         .filter_map(|r| r.try_get::<i64>("", "id").ok())
