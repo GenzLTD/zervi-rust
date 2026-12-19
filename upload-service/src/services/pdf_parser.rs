@@ -81,32 +81,17 @@ impl PdfParser {
 
         let start = std::time::Instant::now();
 
-        // 读取DOCX文件内容
-        let file_data = tokio::fs::read(file_path).await?;
-        let doc =
-            docx_rs::read_docx(&file_data).map_err(|e| anyhow::anyhow!("DOCX解析失败: {:?}", e))?;
-
-        // 提取文本
-        let mut text = Self::extract_text_from_docx(&doc);
-
-        // 如果提取结果为空，尝试使用XML解析作为兜底（兼容textutil转换的DOCX）
-        if text.trim().is_empty() {
-            tracing::warn!(
-                "⚠️ DOCX主解析器未提取到文本，尝试XML兜底解析: {:?}",
-                file_path
-            );
-            match Self::extract_text_from_docx_zip(file_path) {
-                Ok(fallback) if !fallback.trim().is_empty() => {
-                    tracing::info!("✅ DOCX兜底解析成功，提取 {} 字符", fallback.len());
-                    text = fallback;
-                }
-                Ok(_) => {
-                    tracing::error!("❌ DOCX兜底解析仍为空，请检查文档内容");
-                }
-                Err(err) => {
-                    tracing::error!("❌ DOCX兜底解析失败: {}", err);
-                }
+        // 直接使用 ZIP + XML 解析（OOXML 正文 word/document.xml），不再依赖 docx-rs
+        let text = match Self::extract_text_from_docx_zip(file_path) {
+            Ok(text) => text,
+            Err(err) => {
+                tracing::error!("❌ DOCX解析失败: {}", err);
+                return Err(err);
             }
+        };
+
+        if text.trim().is_empty() {
+            tracing::error!("❌ DOCX解析结果为空，请检查文档内容");
         }
 
         let duration = start.elapsed();
@@ -420,30 +405,7 @@ impl PdfParser {
         Ok(text.trim().to_string())
     }
 
-    /// 从DOCX提取文本
-    fn extract_text_from_docx(doc: &docx_rs::Docx) -> String {
-        let mut text = String::new();
-
-        // 遍历文档内容
-        for child in &doc.document.children {
-            if let docx_rs::DocumentChild::Paragraph(para) = child {
-                for child in &para.children {
-                    if let docx_rs::ParagraphChild::Run(run) = child {
-                        for child in &run.children {
-                            if let docx_rs::RunChild::Text(t) = child {
-                                text.push_str(&t.text);
-                            }
-                        }
-                    }
-                }
-                text.push('\n');
-            }
-        }
-
-        text
-    }
-
-    /// 使用ZIP + XML解析从DOCX提取文本（兼容更多生成方式）
+    /// 使用 ZIP + XML 从 DOCX 的 `word/document.xml` 提取段落文本。
     fn extract_text_from_docx_zip(file_path: &Path) -> Result<String, anyhow::Error> {
         let file = File::open(file_path).map_err(|e| anyhow::anyhow!("打开DOCX文件失败: {}", e))?;
         let mut archive =
@@ -458,35 +420,61 @@ impl PdfParser {
             .read_to_string(&mut xml_content)
             .map_err(|e| anyhow::anyhow!("读取DOCX XML内容失败: {}", e))?;
 
-        let mut reader = Reader::from_str(&xml_content);
-        reader.trim_text(true);
-        let mut buf = Vec::new();
+        drop(document_xml);
+        drop(archive);
+
+        Self::extract_text_from_document_xml(&xml_content)
+    }
+
+    /// 从 `word/document.xml` 文本中提取 `w:p` 段落文本（支持 XML 实体引用）。
+    fn extract_text_from_document_xml(xml_content: &str) -> Result<String, anyhow::Error> {
+        let mut reader = Reader::from_str(xml_content);
         let mut text = String::new();
         let mut needs_newline = false;
 
         loop {
-            match reader.read_event_into(&mut buf) {
+            match reader.read_event() {
                 Ok(Event::Start(ref e)) => {
-                    if e.name().as_ref() == b"w:p" {
+                    if e.name().as_ref() == "w:p" {
                         needs_newline = true;
                     }
                 }
                 Ok(Event::Text(e)) => {
+                    let content = e.xml10_content();
+                    // 跳过标签之间的排版空白，但保留正文内的空格（含 xml:space="preserve"）。
+                    if content.trim().is_empty() {
+                        continue;
+                    }
                     if needs_newline && !text.ends_with('\n') {
                         if !text.is_empty() {
                             text.push('\n');
                         }
                         needs_newline = false;
                     }
-                    match e.unescape() {
-                        Ok(content) => text.push_str(&content),
-                        Err(err) => {
-                            tracing::warn!("⚠️ DOCX文本转义失败: {}", err);
+                    text.push_str(&content);
+                }
+                Ok(Event::GeneralRef(e)) => {
+                    if needs_newline && !text.ends_with('\n') {
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        needs_newline = false;
+                    }
+                    if let Ok(Some(ch)) = e.resolve_char_ref() {
+                        text.push(ch);
+                    } else {
+                        match e.as_ref() {
+                            "lt" => text.push('<'),
+                            "gt" => text.push('>'),
+                            "amp" => text.push('&'),
+                            "quot" => text.push('"'),
+                            "apos" => text.push('\''),
+                            _ => {}
                         }
                     }
                 }
                 Ok(Event::End(ref e)) => {
-                    if e.name().as_ref() == b"w:p" {
+                    if e.name().as_ref() == "w:p" {
                         needs_newline = false;
                     }
                 }
@@ -496,7 +484,6 @@ impl PdfParser {
                 }
                 _ => {}
             }
-            buf.clear();
         }
 
         Ok(text.trim().to_string())
@@ -519,4 +506,22 @@ pub struct ParsedDocument {
     pub file_type: String,
     #[allow(dead_code)]
     pub parse_duration_ms: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PdfParser;
+
+    #[test]
+    fn document_xml_joins_paragraphs_and_unescapes_entities() {
+        let xml = r#"<w:document><w:body><w:p><w:r><w:t>A &amp; B</w:t></w:r></w:p><w:p><w:r><w:t>第二段 &#x4E16;&#x754C;</w:t></w:r></w:p></w:body></w:document>"#;
+        let text = PdfParser::extract_text_from_document_xml(xml).unwrap();
+        assert_eq!(text, "A & B\n第二段 世界");
+    }
+
+    #[test]
+    fn document_xml_without_paragraphs_is_empty() {
+        let xml = r#"<w:document><w:body></w:body></w:document>"#;
+        assert_eq!(PdfParser::extract_text_from_document_xml(xml).unwrap(), "");
+    }
 }
