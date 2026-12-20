@@ -515,13 +515,18 @@ mod tests {
     #[test]
     fn document_xml_joins_paragraphs_and_unescapes_entities() {
         let xml = r#"<w:document><w:body><w:p><w:r><w:t>A &amp; B</w:t></w:r></w:p><w:p><w:r><w:t>第二段 &#x4E16;&#x754C;</w:t></w:r></w:p></w:body></w:document>"#;
-        let text = PdfParser::extract_text_from_document_xml(xml).unwrap();
+        let text = PdfParser::extract_text_from_document_xml(xml)
+            .expect("document xml should extract text");
         assert_eq!(text, "A & B\n第二段 世界");
     }
 
     #[test]
     fn document_xml_without_paragraphs_is_empty() {
         let xml = r#"<w:document><w:body></w:body></w:document>"#;
-        assert_eq!(PdfParser::extract_text_from_document_xml(xml).unwrap(), "");
+        assert_eq!(
+            PdfParser::extract_text_from_document_xml(xml)
+                .expect("empty document xml should extract"),
+            ""
+        );
     }
 }

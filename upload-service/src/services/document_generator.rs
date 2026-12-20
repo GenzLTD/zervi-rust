@@ -402,8 +402,10 @@ mod tests {
 
     #[test]
     fn pack_docx_contains_required_parts() {
-        let bytes = pack_docx(&[ParagraphSpec::new(RunSpec::new("hello", 20))]).unwrap();
-        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let bytes = pack_docx(&[ParagraphSpec::new(RunSpec::new("hello", 20))])
+            .expect("pack_docx should succeed");
+        let mut archive =
+            zip::ZipArchive::new(Cursor::new(bytes)).expect("packed docx should be a zip archive");
         for name in ["[Content_Types].xml", "_rels/.rels", "word/document.xml"] {
             assert!(archive.by_name(name).is_ok(), "missing {name}");
         }

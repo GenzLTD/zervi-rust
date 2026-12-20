@@ -35,12 +35,19 @@ pub struct Window {
     pub company_ids: Option<HashSet<String>>,
 }
 
-fn now_stamp() -> String {
-    let tz = chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8 offset");
-    chrono::Utc::now()
+/// 当前上海时间戳，格式 `YYYY-MM-DDTHH:MM:SS+0800`。
+///
+/// # Errors
+///
+/// UTC+8 偏移无法构造时返回错误。
+fn now_stamp() -> Result<String, String> {
+    let Some(tz) = chrono::FixedOffset::east_opt(8 * 3600) else {
+        return Err("UTC+8 offset".into());
+    };
+    Ok(chrono::Utc::now()
         .with_timezone(&tz)
         .format("%Y-%m-%dT%H:%M:%S%z")
-        .to_string()
+        .to_string())
 }
 
 fn stamp_for<'a>(bound: &str, now: &'a str) -> &'a str {
@@ -162,6 +169,11 @@ fn can_open_event(principal: &Principal) -> bool {
     is_admin(principal) || env_truthy("ZERVI_DEV_AUTH")
 }
 
+/// 查询用户在本场的角色；没有成员记录时返回空字符串。
+///
+/// # Errors
+///
+/// 查询成员角色失败时返回错误说明。
 async fn member_role(state: &AppState, event_id: &str, user_id: &str) -> Result<String, String> {
     let row = query_one(
         state,
@@ -173,6 +185,11 @@ async fn member_role(state: &AppState, event_id: &str, user_id: &str) -> Result<
     Ok(row.map(|r| text(&r, "role")).unwrap_or_default())
 }
 
+/// 管理员或本场主办方可以管理这场招聘会。
+///
+/// # Errors
+///
+/// 查询成员角色失败时返回错误说明。
 async fn can_manage(
     state: &AppState,
     principal: &Principal,
@@ -192,6 +209,11 @@ struct EventRow {
     ends_at: String,
 }
 
+/// 按 id 读取场次；不存在时返回 `None`。
+///
+/// # Errors
+///
+/// 查询场次失败时返回错误说明。
 async fn load_event(state: &AppState, event_id: &str) -> Result<Option<EventRow>, String> {
     let row = query_one(
         state,
@@ -209,6 +231,11 @@ async fn load_event(state: &AppState, event_id: &str) -> Result<Option<EventRow>
     }))
 }
 
+/// 本场已登记企业的名称集合与 id 集合。
+///
+/// # Errors
+///
+/// 查询登记企业失败时返回错误说明。
 async fn event_companies(
     state: &AppState,
     event_id: &str,
@@ -236,6 +263,11 @@ async fn event_companies(
 }
 
 /// 进入一场之前：场次存在、当前开放、本人是本场求职者。
+///
+/// # Errors
+///
+/// 场次不存在时返回 404；场次未开放或不在起止时间内返回 403 `event_closed`；
+/// 本人不是本场求职者时返回 403 `not_member`；查询失败或无法生成当前时间戳时返回 500。
 async fn check_event(
     state: &AppState,
     user_id: &str,
@@ -251,12 +283,9 @@ async fn check_event(
             "招聘会不存在",
         )));
     };
-    if !window_is_open(
-        &event.status,
-        &event.starts_at,
-        &event.ends_at,
-        &now_stamp(),
-    ) {
+    let now = now_stamp()
+        .map_err(|e| Box::new(fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e)))?;
+    if !window_is_open(&event.status, &event.starts_at, &event.ends_at, &now) {
         return Err(Box::new(fail(
             StatusCode::FORBIDDEN,
             "event_closed",
@@ -282,6 +311,11 @@ async fn check_event(
     })
 }
 
+/// 当前求职会话的 status、是否仍在 TTL 内、以及绑定的场次 id。
+///
+/// # Errors
+///
+/// 查询求职会话失败时返回错误说明。
 async fn current_session(
     state: &AppState,
     user_id: &str,
@@ -327,6 +361,11 @@ fn personal_window() -> Window {
 
 /// 求职窗口门控沿用 D8：读 `last_seen` 与 24h TTL，默认过渡兼容；active 访问滑动续期。
 /// 绑了场次时，场次关闭或身份不再是求职者则拒绝，且调用方不得读简历。
+///
+/// # Errors
+///
+/// 求职会话未开启且不在兼容放行范围时返回 403；绑了场次但场次不可用或身份不符时返回
+/// 对应的 404 / 403；查询失败时返回 500。
 pub async fn require_window(state: &AppState, user_id: &str) -> Result<Window, Box<Response>> {
     require_seeking_session(state, user_id).await?;
     let (_status, _fresh, event_id) = current_session(state, user_id)
@@ -403,7 +442,10 @@ pub async fn list_windows(State(state): State<AppState>, headers: HeaderMap) -> 
             )
         }
     };
-    let now = now_stamp();
+    let now = match now_stamp() {
+        Ok(now) => now,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+    };
     for row in rows {
         let status = text(&row, "status");
         let starts_at = text(&row, "starts_at");
@@ -786,12 +828,18 @@ async fn set_event_status(
         }
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "db_error", e),
     }
-    if status == "open" && event_ended(&event.ends_at, &now_stamp()) {
-        return fail(
-            StatusCode::CONFLICT,
-            "event_expired",
-            "这场招聘会已过结束时间，不能重新开放",
-        );
+    if status == "open" {
+        let now = match now_stamp() {
+            Ok(now) => now,
+            Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error", e),
+        };
+        if event_ended(&event.ends_at, &now) {
+            return fail(
+                StatusCode::CONFLICT,
+                "event_expired",
+                "这场招聘会已过结束时间，不能重新开放",
+            );
+        }
     }
     if let Err(e) = state
         .db
