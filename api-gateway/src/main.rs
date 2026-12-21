@@ -959,8 +959,14 @@ mod tests {
             .await
             .expect("HTTP response body should decode as JSON");
 
-        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti/analyze"));
-        assert_eq!(body.get("auth").and_then(|v| v.as_str()), Some("Bearer svc-mbti"));
+        assert_eq!(
+            body.get("path").and_then(|v| v.as_str()),
+            Some("/v1/mbti/analyze")
+        );
+        assert_eq!(
+            body.get("auth").and_then(|v| v.as_str()),
+            Some("Bearer svc-mbti")
+        );
     }
 
     /// 客户端自带 Authorization → 原样透传（生产按真实身份计量），不被服务 token 覆盖。
@@ -985,8 +991,14 @@ mod tests {
             .await
             .expect("HTTP response body should decode as JSON");
 
-        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti/analyze"));
-        assert_eq!(body.get("auth").and_then(|v| v.as_str()), Some("Bearer user-token-1"));
+        assert_eq!(
+            body.get("path").and_then(|v| v.as_str()),
+            Some("/v1/mbti/analyze")
+        );
+        assert_eq!(
+            body.get("auth").and_then(|v| v.as_str()),
+            Some("Bearer user-token-1")
+        );
     }
 
     /// `TATHA_SERVICE_TOKEN` 未配置且匿名 → 不注入 Authorization，仍转发（生产由 Tatha 拒绝）。
@@ -1010,7 +1022,10 @@ mod tests {
             .await
             .expect("HTTP response body should decode as JSON");
 
-        assert_eq!(body.get("path").and_then(|v| v.as_str()), Some("/v1/mbti/analyze"));
+        assert_eq!(
+            body.get("path").and_then(|v| v.as_str()),
+            Some("/v1/mbti/analyze")
+        );
         assert_eq!(body.get("has_auth").and_then(|v| v.as_bool()), Some(false));
     }
 
