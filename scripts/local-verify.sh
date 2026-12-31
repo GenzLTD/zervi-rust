@@ -23,7 +23,7 @@ export PATH="$HOME/.cargo/bin:/c/mingw64/bin:$PATH"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || { echo "cannot cd to $ROOT"; exit 1; }
 
-JOB_PORT=3005
+JOB_PORT=3008
 GW_PORT=3333
 FAIL=0
 

@@ -151,7 +151,7 @@ async fn main() -> anyhow::Result<()> {
     let port: u16 = std::env::var("JOBFIRST_SLICE_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(3005);
+        .unwrap_or(3008);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     info!("JobFirst slice listening on http://{}", addr);
 
